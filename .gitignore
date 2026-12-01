@@ -1,0 +1,5 @@
+/release/
+/app/studio.seed.json
+/app/supabase.json
+*.sqlite*
+/node_modules/

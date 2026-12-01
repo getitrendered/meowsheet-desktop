@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MeowSheet Studio</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/studio.js" defer></script>
+<script src="/operations.js" defer></script>
+<script src="/billing.js" defer></script>
+<script src="/events.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><span class="logo" id="brand-icon"></span><strong>MeowSheet<span>.</span></strong></div>
+    <nav id="navigation" aria-label="Workspace sections"></nav>
+    <span id="sync-state" class="sync" aria-live="polite"></span>
+  </header>
+  <main>
+    <div id="view" class="view"><article class="panel empty">Opening MeowSheet…</article></div>
+  </main>
+</div>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

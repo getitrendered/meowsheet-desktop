@@ -1,0 +1,38 @@
+name: MeowSheet Desktop release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.16.0'
+      - name: Verify and build app update
+        shell: pwsh
+        run: |
+          Get-ChildItem app -File | Where-Object Extension -in '.js','.cjs' | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE) { throw "Syntax check failed for $_" }
+          }
+          node --test build/update.test.cjs
+          if ($LASTEXITCODE) { throw 'Updater test failed' }
+          node build/release.cjs
+      - name: Build first Windows bootstrap
+        if: github.ref_name == 'v1.0.0'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://raw.githubusercontent.com/nodejs/node/v24.16.0/LICENSE' -OutFile 'release/Node-LICENSE.txt'
+          ./build/bootstrap.ps1 -NodePath (Get-Command node.exe).Source -NodeLicensePath 'release/Node-LICENSE.txt'
+      - name: Publish tagged release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @('release/MeowSheet-Update.json')
+          if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
+          gh release create "$env:GITHUB_REF_NAME" @assets --verify-tag --generate-notes --title "MeowSheet Desktop $env:GITHUB_REF_NAME"
