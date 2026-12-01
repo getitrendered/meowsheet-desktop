@@ -16,7 +16,7 @@ function settings(){
   (window.chrome?.webview?'<label class="startup-switch"><input type="checkbox" id="startup-enabled" '+(desktopStartupEnabled?'checked':'')+
    '> Open MeowSheet when I sign in to Windows</label><p class="muted">Closing the window keeps MeowSheet in the tray. To stop it, use Quit MeowSheet from the tray menu.</p>':
    '<p class="muted">The current Windows launcher adds startup and background notifications.</p>')+'</div>')+
- panel('Data sources','<div class="settings-pad"><p class="content-gap">The worksheet uses your imported Excel data. Supabase requests are read-only and displayed separately.</p><div class="actions">'+button('Fetch from Supabase','connection','tinted','export')+
+ panel('Team workspace','<div class="settings-pad"><p class="content-gap">Pair two PCs to send pings and open the shared worksheet. No sign-in is required.</p><div class="actions">'+button('Pair MeowSheet PCs','team','tinted','people')+
  button('Download local backup','backup','','export')+'</div></div>')+
  panel('Workbook import notes',state.diagnostics.length?table(['Finding','Client','Details','Amount'],state.diagnostics.map(d=>[esc(d.category),esc(d.client),esc(d.detail),d.amount==null?'—':money(d.amount)])):empty('No source notes.'));
 }
@@ -63,8 +63,7 @@ function showAvailableUpdate(update){
  actions.innerHTML=button('Cancel','close')+button('Update','install-update','primary','export');
 }
 function showRestartUpdate(version){
- modal('Update ready · '+version,'<p>The download has been verified. MeowSheet will finish saving the local workspace before it restarts.</p>'+
-  '<p class="update-hint">Shared workspace sync is not connected yet.</p>',null);
+ modal('Update ready · '+version,'<p>The download has been verified. MeowSheet will check your workspace before it restarts.</p>',null);
  $('.form-actions',dialog).innerHTML=button('Later','close')+button('Sync and restart','restart-update','primary','refresh');
 }
 async function installDesktopUpdate(){
@@ -96,8 +95,8 @@ async function restartDesktopUpdate(_,control){
  control.disabled=true;updateBusy=true;
  try{
   await load();
-  if(!reachable)throw new Error('MeowSheet could not confirm the local workspace was saved.');
-  status.textContent='Local workspace saved. Restarting…';
+  if(!reachable||mode==='shared-offline')throw new Error('MeowSheet could not confirm your workspace. Reconnect and try again.');
+  status.textContent=(mode==='shared'?'Shared workspace':'Local workspace')+' saved. Restarting…';
   await api('/api/updates/restart','POST');
  }catch(error){status.textContent=error.message;control.disabled=false;updateBusy=false;}
 }

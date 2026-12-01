@@ -18,7 +18,15 @@ The Windows bootstrap is required for first-time setup and the change from the o
 
 Windows notifications flag reminders within 30 minutes of their deadline, overdue reminders, and new app releases. Closing the window keeps MeowSheet running in the tray. Reopen it from Start or the tray icon to return to the same worksheet. To stop it, use the tray icon’s **Quit MeowSheet** command. Windows startup is enabled on first launch and can be changed in **Settings → Windows startup** or in Windows Startup Apps.
 
-**Cat Reaction Ping** includes 51 animated stickers. You can preview a reaction in the app or on your Windows desktop. Sending a reaction to another PC requires shared workspace delivery, which is not connected in this release.
+**Cat Reaction Ping** includes 51 animated stickers. Open **Settings → Team workspace → Pair MeowSheet PCs**. Generate a code on the first PC, and paste it into **Use this code** on the second. With both PCs running, select a sticker and choose **Send ping**. Supabase Realtime delivers encrypted pings to the online teammate.
+
+## Enable shared worksheet editing
+
+1. In the Supabase project SQL Editor, run [the migration](supabase/shared-workspace.sql) once as the project administrator.
+2. In **Pair MeowSheet PCs** on the owner’s PC, select **Copy Supabase setup line**. Run that line in the same SQL Editor to provision an empty workspace for the pairing code.
+3. On the owner’s PC select **Share this PC’s worksheet**. On the second PC, use the same pairing code and select **Open shared worksheet**.
+
+Keep the pairing code private. Supabase stores an encrypted copy of the worksheet. If the connection goes down, you can view the last synced copy until it reconnects. Simultaneous saves are checked against the shared version; when a newer copy wins, refresh and reapply your edit.
 
 ## Data
 

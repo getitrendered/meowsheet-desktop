@@ -20,6 +20,7 @@ fs.mkdirSync(directory, {recursive:true});
 const db = new DatabaseSync(path.join(directory,'studio.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, body TEXT NOT NULL)');
 db.exec('CREATE TABLE IF NOT EXISTS desktop_alerts (key TEXT PRIMARY KEY)');
+db.exec('CREATE TABLE IF NOT EXISTS desktop_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
 db.prepare('INSERT OR IGNORE INTO workspace VALUES (1, 1, ?)').run(fs.existsSync(seed)?fs.readFileSync(seed,'utf8'):JSON.stringify(emptyWorkspace));
 const read = db.prepare('SELECT version, body FROM workspace WHERE id=1');
 const save = db.prepare('UPDATE workspace SET version=version+1, body=? WHERE id=1 AND version=?');
@@ -38,6 +39,134 @@ const files = new Map([
   ['/style.css', ['style.css','text/css; charset=utf-8']],
   ...['studio','operations','billing','events'].map(n=>['/'+n+'.js',[n+'.js','text/javascript; charset=utf-8']])
 ]);
+
+const setting=db.prepare('SELECT value FROM desktop_settings WHERE key=?');
+const setSetting=db.prepare('INSERT INTO desktop_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+const dropSetting=db.prepare('DELETE FROM desktop_settings WHERE key=?');
+const deskId=setting.get('device')?.value||crypto.randomUUID();
+setSetting.run('device',deskId);
+let pair=setting.get('pair')?.value||'';
+let connection, reconnect, heartbeat, nextRef=0;
+let joined=false, peerAt=0, lastPeerReply=0, lastPing=0;
+const replies=new Map();
+const pairPattern=/^[a-f0-9]{64}$/;
+const keyFor=(code,purpose)=>crypto.createHmac('sha256',Buffer.from(code,'hex')).update('meowsheet-desktop-v1:'+purpose).digest();
+const roomFor=code=>'realtime:meowsheet-'+keyFor(code,'room').toString('hex');
+function seal(value,code,purpose){
+  const nonce=crypto.randomBytes(12);
+  const cipher=crypto.createCipheriv('aes-256-gcm',keyFor(code,purpose),nonce);
+  const body=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);
+  return Buffer.concat([nonce,cipher.getAuthTag(),body]).toString('base64');
+}
+function unseal(value,code,purpose){
+  const body=Buffer.from(value,'base64');
+  const cipher=crypto.createDecipheriv('aes-256-gcm',keyFor(code,purpose),body.subarray(0,12));
+  cipher.setAuthTag(body.subarray(12,28));
+  return JSON.parse(Buffer.concat([cipher.update(body.subarray(28)),cipher.final()]).toString('utf8'));
+}
+function sendFrame(socket,topic,event,payload,ref){
+  socket.send(JSON.stringify({topic,event,payload,ref,join_ref:topic==='phoenix'?null:'join'}));
+}
+function announce(){
+  if(joined)sendFrame(connection,roomFor(pair),'broadcast',
+    {type:'broadcast',event:'hello',payload:seal({device:deskId,at:Date.now()},pair,'ping')},'hello-'+ ++nextRef);
+}
+function stopPingConnection(){
+  clearTimeout(reconnect);clearInterval(heartbeat);
+  if(connection){const socket=connection;connection=null;socket.close();}
+  for(const reply of replies.values())reply(false);
+  replies.clear();joined=false;peerAt=0;lastPeerReply=0;
+}
+function connectPings(){
+  if(!source||!pair||connection)return;
+  const code=pair, topic=roomFor(code), endpoint=new URL('/realtime/v1/websocket',source.url);
+  endpoint.protocol='wss:';endpoint.searchParams.set('apikey',source.key);endpoint.searchParams.set('vsn','1.0.0');
+  const socket=new WebSocket(endpoint);connection=socket;
+  const opening=setTimeout(()=>{if(connection===socket&&!joined)socket.close();},10000);
+  socket.addEventListener('open',()=>{
+    if(connection!==socket)return;
+    sendFrame(socket,topic,'phx_join',{config:{broadcast:{ack:true,self:false},presence:{enabled:false},postgres_changes:[],private:false},access_token:source.key},'join');
+  });
+  socket.addEventListener('message',event=>{
+    if(connection!==socket||typeof event.data!=='string'||event.data.length>5000)return;
+    try{
+      const frame=JSON.parse(event.data);
+      if(frame.topic===topic&&['phx_close','phx_error'].includes(frame.event)){socket.close();return;}
+      if(frame.event==='phx_reply'&&frame.ref==='join'){
+        clearTimeout(opening);
+        if(frame.payload.status!=='ok'){socket.close();return;}
+        joined=true;announce();
+        heartbeat=setInterval(()=>{sendFrame(socket,'phoenix','heartbeat',{},String(++nextRef));announce();},20000);
+        return;
+      }
+      if(frame.event==='phx_reply'&&replies.has(frame.ref)){replies.get(frame.ref)(frame.payload.status==='ok');return;}
+      if(frame.event!=='broadcast'||!['hello','ping'].includes(frame.payload?.event))return;
+      const message=unseal(frame.payload.payload,code,'ping');
+      const now=Date.now();
+      if(message.device===deskId||!Number.isFinite(message.at)||Math.abs(now-message.at)>120000)return;
+      peerAt=now;
+      if(frame.payload.event==='hello'){
+        if(now-lastPeerReply>7000){lastPeerReply=now;announce();}
+        return;
+      }
+      if(stickers.has(message.sticker)&&/^[a-f0-9-]{36}$/.test(message.id||'')&&
+        claimAlert.run('ping:'+message.id).changes&&reactionInbox.length<15)
+        reactionInbox.push({sticker:message.sticker});
+    }catch{}
+  });
+  socket.addEventListener('error',()=>socket.close());
+  socket.addEventListener('close',()=>{
+    clearTimeout(opening);
+    if(connection!==socket)return;
+    stopPingConnection();
+    reconnect=setTimeout(connectPings,4000);
+  });
+}
+function sendPing(sticker){
+  if(!joined)return Promise.resolve(false);
+  const ref='ping-'+ ++nextRef;
+  return new Promise(resolve=>{
+    const timeout=setTimeout(()=>finish(false),5000);
+    const finish=ok=>{clearTimeout(timeout);replies.delete(ref);resolve(ok);};
+    replies.set(ref,finish);
+    try {
+      sendFrame(connection,roomFor(pair),'broadcast',{type:'broadcast',event:'ping',
+        payload:seal({device:deskId,id:crypto.randomUUID(),sticker,at:Date.now()},pair,'ping')},ref);
+    } catch {finish(false);}
+  });
+}
+function setPair(code){
+  stopPingConnection();
+  reactionInbox.length=0;
+  pair=code;setSetting.run('pair',pair);connectPings();
+}
+function workspaceIsValid(state){
+  return state?.schema===1&&arrays.every(key=>Array.isArray(state[key]))&&state.settings&&typeof state.settings==='object';
+}
+async function sharedRequest(code,operation,version=null,state=null){
+  if(!source)throw new Error('This copy needs its Supabase connection file.');
+  const endpoint=new URL('/rest/v1/rpc/meowsheet_desktop_workspace',source.url);
+  const response=await fetch(endpoint,{method:'POST',headers:{apikey:source.key,'Content-Type':'application/json'},
+    body:JSON.stringify({p_access:keyFor(code,'access').toString('hex'),p_operation:operation,p_revision:version,
+      p_snapshot:state?seal(state,code,'workspace'):null}),redirect:'error',signal:AbortSignal.timeout(8500)});
+  if(response.status===404||response.status===401||response.status===403)
+    throw new Error('The Supabase shared-workspace migration still needs to be applied.');
+  if(!response.ok)throw new Error('Supabase shared workspace returned HTTP '+response.status+'.');
+  const result=await response.json();
+  if(result.error)return result;
+  if(!Number.isSafeInteger(result.version))throw new Error('Shared workspace returned an invalid version.');
+  if(result.snapshot){
+    result.state=unseal(result.snapshot,code,'workspace');
+    if(!workspaceIsValid(result.state))throw new Error('Shared workspace returned invalid data.');
+  }
+  return result;
+}
+function sharedCache(){return JSON.parse(setting.get('shared-cache')?.value||'null');}
+function cacheShared(version,state){
+  const previous=sharedCache();
+  if(!previous||previous.version<=version)setSetting.run('shared-cache',JSON.stringify({version,state}));
+}
+let workspaceModeChanging=false, activeWorkspaceWrites=0;
 function equal(value, key) {
   const a=Buffer.from(value || ''), b=Buffer.from(key);
   return a.length===b.length && crypto.timingSafeEqual(a,b);
@@ -75,7 +204,7 @@ async function readSupabase(req,res){
   return json(res,200,{rows,count:count && /^\d+$/.test(count)?Number(count):null});
 }
 function reminderAlerts(){
-  const workspace=JSON.parse(read.get().body);
+  const workspace=(setting.get('shared')&&sharedCache()?.state)||JSON.parse(read.get().body);
   if(workspace.settings.desktopAlerts===false)return [];
   const now=Date.now();
   const alerts=[];
@@ -113,26 +242,86 @@ const server=http.createServer(async (req,res)=>{
     if(req.method!=='GET' && req.headers.origin && req.headers.origin!=='http://127.0.0.1:'+port)
       return json(res,403,{error:'Invalid desktop origin.'});
     if(url.pathname==='/api/workspace' && req.method==='GET') {
+      const code=setting.get('shared')?.value;
+      if(code){
+        try{
+          const remote=await sharedRequest(code,'read');
+          if(!remote.state)throw new Error('Could not read the shared workspace.');
+          cacheShared(remote.version,remote.state);
+          return json(res,200,{version:remote.version,state:remote.state,mode:'shared'});
+        }catch(error){
+          const cached=sharedCache();
+          if(!cached)throw error;
+          return json(res,200,{...cached,mode:'shared-offline'});
+        }
+      }
       const row=read.get();
       return json(res,200,{version:row.version,state:JSON.parse(row.body),mode:'local'});
     }
     if(url.pathname==='/api/workspace' && req.method==='PUT') {
       const payload=await getBody(req);
-      if (!Number.isSafeInteger(payload.version) || payload.state?.schema!==1 || !arrays.every(key=>Array.isArray(payload.state[key])) || !payload.state.settings)
+      if (!Number.isSafeInteger(payload.version) || !workspaceIsValid(payload.state) || !['local','shared'].includes(payload.mode||'local'))
         return json(res,400,{error:'Invalid workspace data.'});
+      const code=setting.get('shared')?.value;
+      if(workspaceModeChanging||(payload.mode||'local')!==(code?'shared':'local'))
+        return json(res,409,{error:'The workspace changed. Refresh before editing.'});
+      if(code){
+        activeWorkspaceWrites++;
+        try{
+          const remote=await sharedRequest(code,'write',payload.version,payload.state);
+          if(remote.error)return json(res,409,{error:'A newer shared copy is available. Refresh and apply your change again.'});
+          cacheShared(remote.version,payload.state);
+          return json(res,200,{version:remote.version});
+        }finally{activeWorkspaceWrites--;}
+      }
       if(!save.run(JSON.stringify(payload.state),payload.version).changes)
         return json(res,409,{error:'Another window saved a newer copy. Reload the local workspace and review your edit.'});
       return json(res,200,{version:payload.version+1});
     }
     if(url.pathname==='/api/supabase' && req.method==='GET')return json(res,200,{url:source?.url||'',tables:sourceTables});
     if(url.pathname==='/api/supabase/read' && req.method==='POST')return await readSupabase(req,res);
+    if(url.pathname==='/api/team' && req.method==='GET')
+      return json(res,200,{configured:!!source,code:pair,connected:joined,peerOnline:Date.now()-peerAt<50000,
+        shared:!!setting.get('shared'),provisioningHash:pair?
+          crypto.createHash('sha256').update(keyFor(pair,'access')).digest('hex'):null});
+    if(url.pathname==='/api/team' && req.method==='POST') {
+      const {action,code}=await getBody(req,1000);
+      if(!source)return json(res,503,{error:'Install the configured Windows package to connect to Supabase.'});
+      if(action==='generate'||action==='pair'){
+        if(setting.get('shared')||workspaceModeChanging)return json(res,409,{error:'Disconnect shared editing before changing the pairing code.'});
+        if(action==='pair'&&(typeof code!=='string'||!pairPattern.test(code)))return json(res,400,{error:'Enter the full pairing code.'});
+        setPair(action==='generate'?crypto.randomBytes(32).toString('hex'):code);
+        return json(res,200,{code:pair});
+      }
+      if(workspaceModeChanging||activeWorkspaceWrites)return json(res,409,{error:'Wait for the current workspace change to finish.'});
+      workspaceModeChanging=true;
+      try{
+        if(action==='disconnect'){
+          dropSetting.run('shared');dropSetting.run('shared-cache');
+          return json(res,200,{shared:false});
+        }
+        if(!['connect','initialize'].includes(action)||!pair)return json(res,400,{error:'Pair both PCs before enabling shared editing.'});
+        const secret=pair;
+        let remote=await sharedRequest(secret,'read');
+        if(remote.error==='empty'&&action==='initialize')
+          remote=await sharedRequest(secret,'initialize',0,JSON.parse(read.get().body));
+        if(remote.error==='empty')return json(res,409,{error:'The owner must share their worksheet first.'});
+        if(!remote.state)return json(res,409,{error:'This pairing code has not been provisioned for shared editing.'});
+        if(pair!==secret)return json(res,409,{error:'The pairing code changed. Try again.'});
+        cacheShared(remote.version,remote.state);setSetting.run('shared',secret);
+        return json(res,200,{shared:true});
+      }finally{workspaceModeChanging=false;}
+    }
     if(url.pathname==='/api/reactions' && req.method==='GET')return json(res,200,reactionLibrary);
-    if(url.pathname==='/api/reactions/test' && req.method==='POST') {
-      const {sticker,desktop}=await getBody(req,1000);
+    if(url.pathname==='/api/reactions/send' && req.method==='POST') {
+      const {sticker}=await getBody(req,1000);
       if(!stickers.has(sticker))return json(res,400,{error:'Choose a sticker from the library.'});
-      if(reactionInbox.length>=10)return json(res,429,{error:'Wait for the current ping previews to finish.'});
-      reactionInbox.push({sticker,desktop:desktop===true});
-      return json(res,200,{queued:true});
+      if(!joined)return json(res,503,{error:'Pair your PCs and wait for the ping connection.'});
+      if(Date.now()-peerAt>=50000)return json(res,409,{error:'Your teammate is offline. Keep MeowSheet running in their tray.'});
+      if(Date.now()-lastPing<1000)return json(res,429,{error:'Wait a moment before sending another ping.'});
+      lastPing=Date.now();
+      if(!await sendPing(sticker))return json(res,503,{error:'The ping was not accepted by Supabase. Try again.'});
+      return json(res,200,{sent:true});
     }
     if(url.pathname==='/api/reactions/inbox' && req.method==='POST')return json(res,200,{ping:reactionInbox.shift()||null});
     if(req.method==='GET' && url.pathname==='/reactions/overlay') {
@@ -189,3 +378,4 @@ const server=http.createServer(async (req,res)=>{
   }
 });
 server.listen(port,'127.0.0.1',()=>console.log('READY'));
+connectPings();

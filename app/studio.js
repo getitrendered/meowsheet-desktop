@@ -67,12 +67,13 @@ function notify(message){
 }
 function syncBadge(){
  const s=$('#sync-state');
- s.classList.toggle('error',!reachable || pendingRemote);
  s.disabled=saving;
  const time=lastRefresh?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
- s.innerHTML=icon('refresh')+'<span><strong>Sync now</strong><small>'+esc(!reachable?'Workspace unavailable':
-  saving?'Saving locally…':pendingRemote?'Local changes available':time?'Local · '+time:'Local workspace')+'</small></span>';
- s.title='Refresh the local workspace. Shared sync is not connected.';
+ const shared=mode.startsWith('shared');
+ s.innerHTML=icon('refresh')+'<span><strong>Sync now</strong><small>'+esc(mode==='shared-offline'?'Shared · offline':
+  !reachable?'Workspace unavailable':saving?'Saving…':pendingRemote?'Changes available':time?(shared?'Shared · ':'Local · ')+time:'Local workspace')+'</small></span>';
+ s.classList.toggle('error',!reachable||pendingRemote||mode==='shared-offline');
+ s.title=shared?'Refresh the shared Supabase workspace.':'Refresh the local workspace.';
 }
 async function api(url,method='GET',payload){
  const r=await fetch(url,{method,headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});
@@ -84,6 +85,7 @@ async function load(force=false){
  if(saving)return;
  try {
   const next=await api('/api/workspace');
+  if(saving||(!force&&next.mode===mode&&next.version<revision))return;
   reachable=true;lastRefresh=new Date();
   if(force || next.version!==revision || next.mode!==mode){
    if(!force && (dialog.open || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
@@ -96,17 +98,18 @@ async function load(force=false){
   }
  } catch(error){
   reachable=false;
-  if(!state)view.innerHTML='<article class="panel empty">'+esc(error.message)+' '+button('Try again','retry')+' '+button('Connection settings','connection')+'</article>';
+  if(!state)view.innerHTML='<article class="panel empty">'+esc(error.message)+' '+button('Try again','retry')+' '+button('Pair MeowSheet PCs','team')+'</article>';
  }
  syncBadge();
 }
 async function change(update,message){
  if(saving)throw new Error('A save is already in progress.');
+ if(mode==='shared-offline')throw new Error('Shared workspace is offline. Reconnect before saving changes.');
  const next=structuredClone(state);
  update(next);
  saving=true;syncBadge();
  try {
-  const reply=await api('/api/workspace','PUT',{version:revision,state:next});
+  const reply=await api('/api/workspace','PUT',{version:revision,state:next,mode});
   state=next;revision=reply.version;reachable=true;pendingRemote=false;render(true);
   if(message)notify(message);
  } catch(error){

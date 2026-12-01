@@ -35,18 +35,50 @@ window.desktopStartupChanged=enabled=>{
  if(control){control.checked=desktopStartupEnabled;control.disabled=false;}
 };
 let reactionLibrary, reactionTimer, reactionBusy=false, chosenReaction='', reactionFamily='';
+async function teamDialog(){
+ const team=await api('/api/team');
+ if(!team.configured){modal('Pair MeowSheet PCs','<p>Open the configured Windows package to connect to Supabase.</p>');return;}
+ modal('Pair MeowSheet PCs','<p class="dialog-note">Use the same pairing code on both PCs. No account is needed. Share the code only with your teammate.</p>'+
+  fields(input('Pairing code','pairing',team.code,{...full,hint:'Paste the code from the other PC'}))+
+  '<p class="content-gap">'+(!team.code?'No pairing code yet.':team.peerOnline?'Teammate online.':team.connected?'Connected to pings. Waiting for your teammate.':'Connecting to pings…')+'</p>'+
+  '<div class="actions">'+button('Generate code','generate-pair','','', '',team.shared)+button('Use this code','use-pair','','','',team.shared)+
+  button('Copy code','copy-pair','','','',!team.code)+'</div>'+
+  '<h3 style="margin-top:16px">Shared worksheet</h3><p class="content-gap">The owner shares their local worksheet first. The other PC can then open that shared copy.</p>'+
+  '<div class="actions">'+(team.shared?button('Switch to local worksheet','disconnect-shared'):
+   button('Share this PC’s worksheet','start-shared','tinted','','',!team.code)+button('Open shared worksheet','join-shared','primary','','',!team.code)+
+   button('Copy Supabase setup line','copy-provision','','','',!team.code))+'</div>',null);
+}
+async function pairAction(action){
+ try{
+  const code=action==='pair'?$('[name=pairing]',dialog).value.trim().toLowerCase():undefined;
+  await api('/api/team','POST',{action,code});
+  await teamDialog();
+ }catch(error){$('.error-text',dialog).textContent=error.message;}
+}
+function changeShared(action){
+ if(saving){notify('Wait for the current edit to save.');return;}
+ const heading=action==='initialize'?'Share this PC’s worksheet?':action==='connect'?'Open shared worksheet?':'Switch to the local worksheet?';
+ const explanation=action==='initialize'?'Upload this PC’s current worksheet as the starting copy for both PCs.':
+  action==='connect'?'Open the owner’s shared worksheet. This PC’s local worksheet stays available.':'Return to the original worksheet stored on this PC.';
+ modal(heading,'<p>'+explanation+'</p>',async()=>{
+  await api('/api/team','POST',{action});
+  await load(true);
+  notify(action==='disconnect'?'Local worksheet opened.':'Shared worksheet connected.');
+ },action==='initialize'?'Share worksheet':action==='connect'?'Connect':'Use local worksheet');
+}
 async function showReactionPicker(){
- reactionLibrary=await api('/api/reactions');
+ const [library,team]=await Promise.all([api('/api/reactions'),api('/api/team')]);
+ reactionLibrary=library;
  if(!reactionLibrary.stickers.length){
   modal('Cat Reaction Ping','<p>Open the current Windows package to load the animated sticker library and desktop ping preview.</p>');
   return;
  }
  chosenReaction='';reactionFamily='';
  modal('Animated Cat Reaction & Team Ping','<div id="reaction-families" class="reaction-families"></div>'+
-  '<p class="reaction-explanation">Choose a sticker to preview a ping on this PC. Teammate delivery needs shared workspace sign-in.</p>'+
+  '<p class="reaction-explanation">'+(team.peerOnline?'Teammate online. Choose a sticker to send.':team.code?'Pairing code saved. Keep MeowSheet running on both PCs.':'Pair both PCs to send a sticker.')+'</p>'+
   '<div id="reaction-grid" class="reaction-grid"></div>',null,'',true);
  $('.form-actions',dialog).innerHTML=button('Close','close')+
-  button('Preview in MeowSheet','preview-cat','tinted','','',true)+button('Test desktop ping','preview-cat-desktop','primary','','',true);
+  button(team.code?'Pairing settings':'Pair a PC','team','tinted')+button('Send ping','send-cat','primary','','',true);
  paintReactions();
 }
 function paintReactions(){
@@ -61,11 +93,15 @@ function paintReactions(){
   '" aria-pressed="'+(chosenReaction===sticker.id)+'"><img src="/stickers/'+esc(sticker.id)+'.webp" alt="" loading="lazy">'+
   '<strong>'+esc(sticker.title)+'</strong><span>'+esc(sticker.action)+'</span></button>').join('');
 }
-async function previewCat(desktop){
+async function sendCat(){
  if(!chosenReaction)return;
- if(desktop&&!window.chrome?.webview){notify('Desktop pings require the native Windows launcher.');return;}
- await api('/api/reactions/test','POST',{sticker:chosenReaction,desktop});
- dialog.close();await checkReactionPings();
+ const send=$('[data-action="send-cat"]',dialog);
+ send.disabled=true;
+ try{
+  await api('/api/reactions/send','POST',{sticker:chosenReaction});
+  dialog.close();notify('Ping sent.');
+ }catch(error){$('.error-text',dialog).textContent=error.message;}
+ finally{send.disabled=false;}
 }
 async function checkReactionPings(windowInBackground=false){
  if(reactionBusy)return;
@@ -76,7 +112,7 @@ async function checkReactionPings(windowInBackground=false){
   const library=reactionLibrary||await api('/api/reactions');
   const sticker=library.stickers.find(item=>item.id===ping.sticker);
   if(!sticker)return;
-  if(window.chrome?.webview&&(ping.desktop||windowInBackground||document.visibilityState!=='visible'||!document.hasFocus())){
+  if(window.chrome?.webview&&(windowInBackground||document.visibilityState!=='visible'||!document.hasFocus())){
    window.chrome.webview.postMessage(['reaction',sticker.id,''].join('\n'));
    return;
   }
@@ -170,17 +206,27 @@ const actionHandlers={
  'sync-now':async()=>{
   if(saving)return;
   await load();
-  if(reachable)notify('Local workspace refreshed.');
+  if(reachable)notify(mode==='shared-offline'?'Shared workspace is offline.':mode==='shared'?'Shared workspace refreshed.':'Local workspace refreshed.');
  },
  'full-window':()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
  'cat-ping':showReactionPicker,
+ team:teamDialog,'generate-pair':()=>pairAction('generate'),'use-pair':()=>pairAction('pair'),
+ 'copy-pair':async()=>{const {code}=await api('/api/team');if(code){await navigator.clipboard.writeText(code);notify('Pairing code copied.');}},
+ 'copy-provision':async()=>{
+  const {provisioningHash}=await api('/api/team');
+  if(!/^[a-f0-9]{64}$/.test(provisioningHash||''))return;
+  await navigator.clipboard.writeText("insert into meowsheet_desktop_private.workspace (access_hash) values (decode('"+
+   provisioningHash+"','hex')) on conflict do nothing;");
+  notify('Supabase setup line copied.');
+ },
+ 'start-shared':()=>changeShared('initialize'),'join-shared':()=>changeShared('connect'),'disconnect-shared':()=>changeShared('disconnect'),
  'reaction-family':key=>{reactionFamily=key;paintReactions();},
  'choose-reaction':(key,control)=>{
   chosenReaction=key;
   $$('.sticker-card',dialog).forEach(card=>card.setAttribute('aria-pressed',String(card===control)));
-  $$('[data-action^="preview-cat"]',dialog).forEach(action=>action.disabled=false);
+  $('[data-action="send-cat"]',dialog).disabled=false;
  },
- 'preview-cat':()=>previewCat(false),'preview-cat-desktop':()=>previewCat(true),
+ 'send-cat':sendCat,
  'dismiss-reaction':()=>$('#reaction-banner').classList.remove('visible'),
  backup:()=>exportFile('MeowSheet-'+today()+'.json',JSON.stringify(state,null,2),'application/json')
 };
