@@ -231,9 +231,18 @@ function revenue(){
 }
 const bookingExpenses=b=>num(b.fuel)+num(b.transport)+num(b.other);
 const copiedBookingMessages=new Map();
-function bookingMessage(b,equipment){
+function bookingDuration(b){
+ const duration=num(b.duration);
+ if(duration<=0)return '';
+ const unit=String(b.unit||'Hour').toLowerCase().replace(/s$/,'');
+ const label=unit==='other'?'unit':unit;
+ return duration+' '+label+(duration===1?'':'s');
+}
+function bookingMessage(b,equipment,legacy=false){
  const item=equipment.find(e=>e.id===b.equipment)?.name||'rental equipment';
- return 'Rental gig on '+fmtDate(b.date)+' for '+b.customer+' with '+item+(b.venue?.trim()?' at '+b.venue.trim():'')+'.';
+ const duration=bookingDuration(b);
+ return 'Rental gig on '+fmtDate(b.date)+(legacy?' for '+b.customer:'')+' with '+item+
+  (b.venue?.trim()?' at '+b.venue.trim():'')+(!legacy&&duration?' for '+duration:'')+'.';
 }
 async function notifyBooking(id,control){
  const booking=state.bookings.find(b=>b.id===id);
@@ -267,10 +276,10 @@ function rentals(){
    metric('Gig expenses',money(sum(state.bookings,bookingExpenses)),'bars','gold')+
    metric('Expected turnover',money(sum(incoming,b=>b.amount)),'bars','blue')+
    metric('Expected net profit',money(sum(incoming,b=>num(b.amount)-bookingExpenses(b))),'cash','green')+'</div>'+
-  panel('Bookings',state.bookings.length?table(['Event date','Customer','Equipment','Venue','Booking','Payment','Agreed','Advance','Expenses','Net','WhatsApp',''],state.bookings.map(b=>{
+  panel('Bookings',state.bookings.length?table(['Event date','Customer','Equipment','Venue','Duration','Booking','Payment','Agreed','Advance','Expenses','Net','WhatsApp',''],state.bookings.map(b=>{
    const exp=bookingExpenses(b), message=bookingMessage(b,state.equipment);
-   const notified=b.notificationMessage===message||copiedBookingMessages.get(b.id)===message;
-   return [esc(fmtDate(b.date)),esc(b.customer),esc(state.equipment.find(e=>e.id===b.equipment)?.name||'—'),esc(b.venue),chip(b.status),chip(b.payment),money(b.amount),money(b.advance),money(exp),money(num(b.amount)-exp),
+   const notified=b.notificationMessage===message||b.notificationMessage===bookingMessage(b,state.equipment,true)||copiedBookingMessages.get(b.id)===message;
+   return [esc(fmtDate(b.date)),esc(b.customer),esc(state.equipment.find(e=>e.id===b.equipment)?.name||'—'),esc(b.venue),esc(bookingDuration(b)||'—'),chip(b.status),chip(b.payment),money(b.amount),money(b.advance),money(exp),money(num(b.amount)-exp),
     button(notified?'Notified':'Notify','booking-notify',notified?'booking-notified':'booking-unnotified','',b.id),button('Edit','booking-edit','','',b.id)];
   })):empty('No bookings yet. Add equipment to start taking bookings.'))+
   panel('Equipment catalog',state.equipment.length?table(['Item','Category','Rate','Billing unit',''],state.equipment.map(e=>[esc(e.name),esc(e.category),money(e.rate),esc(e.unit),button('Edit','equipment-edit','','',e.id)])):empty('Your equipment catalog is empty.'));
@@ -297,7 +306,12 @@ function editBooking(b){
   if(data.advance>data.amount)throw new Error('Advance exceeds the agreed amount.');
   if((data.advance>0||data.payment==='Paid')&&!data.paymentDate)throw new Error('Enter the payment date.');
   if(!data.customer.trim())throw new Error('Enter a customer name.');
-  await change(d=>b?Object.assign(d.bookings.find(x=>x.id===b.id),data):d.bookings.push({id:id(),...data}),'Booking saved.');
+  await change(d=>{
+   if(!b){d.bookings.push({id:id(),...data});return;}
+   const current=d.bookings.find(x=>x.id===b.id);
+   if(bookingDuration(current)!==bookingDuration(data))delete current.notificationMessage;
+   Object.assign(current,data);
+  },'Booking saved.');
  },'Save booking',true);
  dialog.classList.add('booking-dialog');
  const inputs=$('form',dialog).elements;
