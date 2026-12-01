@@ -1,0 +1,316 @@
+{
+  "families": {
+    "orange": "Ginger Cat",
+    "black": "Midnight Cat",
+    "calico": "Calico Cat",
+    "white": "Snow Persian"
+  },
+  "stickers": [
+    {
+      "id": "orange-happy",
+      "family": "orange",
+      "title": "Happy",
+      "action": "Purr"
+    },
+    {
+      "id": "orange-working",
+      "family": "orange",
+      "title": "Working",
+      "action": "Grind"
+    },
+    {
+      "id": "orange-depressed",
+      "family": "orange",
+      "title": "Depressed",
+      "action": "Cry"
+    },
+    {
+      "id": "orange-angry",
+      "family": "orange",
+      "title": "Angry",
+      "action": "Hiss"
+    },
+    {
+      "id": "orange-sleepy",
+      "family": "orange",
+      "title": "Sleepy",
+      "action": "Zzz"
+    },
+    {
+      "id": "orange-shocked",
+      "family": "orange",
+      "title": "Shocked",
+      "action": "Gasp"
+    },
+    {
+      "id": "orange-love",
+      "family": "orange",
+      "title": "Love",
+      "action": "Heart"
+    },
+    {
+      "id": "black-happy",
+      "family": "black",
+      "title": "Happy",
+      "action": "Purr"
+    },
+    {
+      "id": "black-working",
+      "family": "black",
+      "title": "Working",
+      "action": "Grind"
+    },
+    {
+      "id": "black-depressed",
+      "family": "black",
+      "title": "Depressed",
+      "action": "Cry"
+    },
+    {
+      "id": "black-angry",
+      "family": "black",
+      "title": "Angry",
+      "action": "Hiss"
+    },
+    {
+      "id": "black-sleepy",
+      "family": "black",
+      "title": "Sleepy",
+      "action": "Zzz"
+    },
+    {
+      "id": "black-shocked",
+      "family": "black",
+      "title": "Shocked",
+      "action": "Gasp"
+    },
+    {
+      "id": "black-love",
+      "family": "black",
+      "title": "Love",
+      "action": "Heart"
+    },
+    {
+      "id": "black-shy",
+      "family": "black",
+      "title": "Shy",
+      "action": "Blush"
+    },
+    {
+      "id": "black-proud",
+      "family": "black",
+      "title": "Proud",
+      "action": "Cheer"
+    },
+    {
+      "id": "black-pleading",
+      "family": "black",
+      "title": "Pleading",
+      "action": "Beg"
+    },
+    {
+      "id": "black-sparkle",
+      "family": "black",
+      "title": "Amazed",
+      "action": "Dazzle"
+    },
+    {
+      "id": "black-chill",
+      "family": "black",
+      "title": "Chill",
+      "action": "Relax"
+    },
+    {
+      "id": "black-curious",
+      "family": "black",
+      "title": "Curious",
+      "action": "Inspect"
+    },
+    {
+      "id": "black-confused",
+      "family": "black",
+      "title": "Confused",
+      "action": "Ponder"
+    },
+    {
+      "id": "black-idea",
+      "family": "black",
+      "title": "Idea",
+      "action": "Notice"
+    },
+    {
+      "id": "black-derp",
+      "family": "black",
+      "title": "Derp",
+      "action": "Goof"
+    },
+    {
+      "id": "black-dizzy",
+      "family": "black",
+      "title": "Dizzy",
+      "action": "Spin"
+    },
+    {
+      "id": "black-sweating",
+      "family": "black",
+      "title": "Nervous",
+      "action": "Nervous"
+    },
+    {
+      "id": "black-freeze",
+      "family": "black",
+      "title": "Freezing",
+      "action": "Shiver"
+    },
+    {
+      "id": "black-singing",
+      "family": "black",
+      "title": "Singing",
+      "action": "Sing"
+    },
+    {
+      "id": "black-gentleman",
+      "family": "black",
+      "title": "Gentleman",
+      "action": "Fancy"
+    },
+    {
+      "id": "black-confident",
+      "family": "black",
+      "title": "Confident",
+      "action": "Wink"
+    },
+    {
+      "id": "black-wave",
+      "family": "black",
+      "title": "Waving",
+      "action": "Wave"
+    },
+    {
+      "id": "black-facepalm",
+      "family": "black",
+      "title": "Facepalm",
+      "action": "Sigh"
+    },
+    {
+      "id": "black-cool",
+      "family": "black",
+      "title": "Cool",
+      "action": "Cool"
+    },
+    {
+      "id": "black-snack",
+      "family": "black",
+      "title": "Snacking",
+      "action": "Snack"
+    },
+    {
+      "id": "black-party",
+      "family": "black",
+      "title": "Party",
+      "action": "Party"
+    },
+    {
+      "id": "black-hug",
+      "family": "black",
+      "title": "Hug",
+      "action": "Hug"
+    },
+    {
+      "id": "black-peek",
+      "family": "black",
+      "title": "Peeking",
+      "action": "Peek"
+    },
+    {
+      "id": "black-thumbsup",
+      "family": "black",
+      "title": "Thumbs Up",
+      "action": "Approve"
+    },
+    {
+      "id": "calico-happy",
+      "family": "calico",
+      "title": "Happy",
+      "action": "Purr"
+    },
+    {
+      "id": "calico-working",
+      "family": "calico",
+      "title": "Working",
+      "action": "Grind"
+    },
+    {
+      "id": "calico-depressed",
+      "family": "calico",
+      "title": "Depressed",
+      "action": "Cry"
+    },
+    {
+      "id": "calico-angry",
+      "family": "calico",
+      "title": "Angry",
+      "action": "Hiss"
+    },
+    {
+      "id": "calico-sleepy",
+      "family": "calico",
+      "title": "Sleepy",
+      "action": "Zzz"
+    },
+    {
+      "id": "calico-shocked",
+      "family": "calico",
+      "title": "Shocked",
+      "action": "Gasp"
+    },
+    {
+      "id": "calico-love",
+      "family": "calico",
+      "title": "Love",
+      "action": "Heart"
+    },
+    {
+      "id": "white-happy",
+      "family": "white",
+      "title": "Happy",
+      "action": "Purr"
+    },
+    {
+      "id": "white-working",
+      "family": "white",
+      "title": "Working",
+      "action": "Grind"
+    },
+    {
+      "id": "white-depressed",
+      "family": "white",
+      "title": "Depressed",
+      "action": "Cry"
+    },
+    {
+      "id": "white-angry",
+      "family": "white",
+      "title": "Angry",
+      "action": "Hiss"
+    },
+    {
+      "id": "white-sleepy",
+      "family": "white",
+      "title": "Sleepy",
+      "action": "Zzz"
+    },
+    {
+      "id": "white-shocked",
+      "family": "white",
+      "title": "Shocked",
+      "action": "Gasp"
+    },
+    {
+      "id": "white-love",
+      "family": "white",
+      "title": "Love",
+      "action": "Heart"
+    }
+  ]
+}

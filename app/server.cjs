@@ -24,6 +24,11 @@ const read = db.prepare('SELECT version, body FROM workspace WHERE id=1');
 const save = db.prepare('UPDATE workspace SET version=version+1, body=? WHERE id=1 AND version=?');
 const claimAlert = db.prepare('INSERT OR IGNORE INTO desktop_alerts VALUES (?)');
 const source = fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8')):null;
+const stickerDirectory=path.join(packaged,'stickers');
+const stickerManifest=path.join(stickerDirectory,'library.json');
+const reactionLibrary=fs.existsSync(stickerManifest)?JSON.parse(fs.readFileSync(stickerManifest,'utf8')):{families:{},stickers:[]};
+const stickers=new Map(reactionLibrary.stickers.filter(sticker=>/^[a-z-]+$/.test(sticker.id)).map(sticker=>[sticker.id,sticker]));
+const reactionInbox=[];
 const sourceTables = ['workspaces','clients','work_items','project_groups','deal_groups','payment_receipts','invoices'];
 let installing = false;
 let progress = {received:0,total:0};
@@ -84,6 +89,13 @@ function reminderAlerts(){
   }
   return alerts;
 }
+function reactionOverlay(res,sticker){
+  const title=String(sticker.title).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+  res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>MeowSheet Cat Ping</title><link rel="stylesheet" href="/style.css"><body class="reaction-overlay">'+
+    '<div><strong>Cat Reaction Ping</strong><span>'+title+'</span><img alt="" src="/stickers/'+sticker.id+'.webp"></div></body></html>');
+}
 const server=http.createServer(async (req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -113,6 +125,26 @@ const server=http.createServer(async (req,res)=>{
     }
     if(url.pathname==='/api/supabase' && req.method==='GET')return json(res,200,{url:source?.url||'',tables:sourceTables});
     if(url.pathname==='/api/supabase/read' && req.method==='POST')return await readSupabase(req,res);
+    if(url.pathname==='/api/reactions' && req.method==='GET')return json(res,200,reactionLibrary);
+    if(url.pathname==='/api/reactions/test' && req.method==='POST') {
+      const {sticker,desktop}=await getBody(req,1000);
+      if(!stickers.has(sticker))return json(res,400,{error:'Choose a sticker from the library.'});
+      if(reactionInbox.length>=10)return json(res,429,{error:'Wait for the current ping previews to finish.'});
+      reactionInbox.push({sticker,desktop:desktop===true});
+      return json(res,200,{queued:true});
+    }
+    if(url.pathname==='/api/reactions/inbox' && req.method==='POST')return json(res,200,{ping:reactionInbox.shift()||null});
+    if(req.method==='GET' && url.pathname==='/reactions/overlay') {
+      const sticker=stickers.get(url.searchParams.get('sticker'));
+      if(sticker)return reactionOverlay(res,sticker);
+    }
+    if(req.method==='GET' && url.pathname.startsWith('/stickers/')) {
+      const id=/^\/stickers\/([a-z-]+)\.webp$/.exec(url.pathname)?.[1];
+      if(stickers.has(id)) {
+        res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, max-age=86400'});
+        return res.end(fs.readFileSync(path.join(stickerDirectory,id+'.webp')));
+      }
+    }
     if(url.pathname==='/api/notifications/reminders' && req.method==='POST')return json(res,200,{alerts:reminderAlerts()});
     if(url.pathname==='/api/notifications/update' && req.method==='POST') {
       const {version:next}=await getBody(req,1000);

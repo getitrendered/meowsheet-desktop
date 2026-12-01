@@ -12,6 +12,10 @@ function settings(){
  '<div class="actions" style="margin-top:14px"><button class="button primary" type="submit">Save settings</button></div></form></div>')+
  panel('Desktop updates','<div class="settings-pad"><div class="actions">'+button('Check for updates','check-updates','tinted','export')+
  '<span id="desktop-update-status" class="muted" role="status">Get new releases from the MeowSheet Desktop repository.</span></div></div>')+
+ panel('Windows startup','<div class="settings-pad">'+
+  (window.chrome?.webview?'<label class="startup-switch"><input type="checkbox" id="startup-enabled" '+(desktopStartupEnabled?'checked':'')+
+   '> Open MeowSheet when I sign in to Windows</label><p class="muted">Closing the window keeps MeowSheet in the tray. To stop it, use Quit MeowSheet from the tray menu.</p>':
+   '<p class="muted">The current Windows launcher adds startup and background notifications.</p>')+'</div>')+
  panel('Data sources','<div class="settings-pad"><p class="content-gap">The worksheet uses your imported Excel data. Supabase requests are read-only and displayed separately.</p><div class="actions">'+button('Fetch from Supabase','connection','tinted','export')+
  button('Download local backup','backup','','export')+'</div></div>')+
  panel('Workbook import notes',state.diagnostics.length?table(['Finding','Client','Details','Amount'],state.diagnostics.map(d=>[esc(d.category),esc(d.client),esc(d.detail),d.amount==null?'—':money(d.amount)])):empty('No source notes.'));

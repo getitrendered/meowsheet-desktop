@@ -28,6 +28,67 @@ function deleteRows(){
  },'Delete rows');
 }
 function findRecord(s,key){return s.find(r=>r.id===key);}
+let desktopStartupEnabled=false;
+window.desktopStartupChanged=enabled=>{
+ desktopStartupEnabled=enabled===true;
+ const control=$('#startup-enabled');
+ if(control){control.checked=desktopStartupEnabled;control.disabled=false;}
+};
+let reactionLibrary, reactionTimer, reactionBusy=false, chosenReaction='', reactionFamily='';
+async function showReactionPicker(){
+ reactionLibrary=await api('/api/reactions');
+ if(!reactionLibrary.stickers.length){
+  modal('Cat Reaction Ping','<p>Open the current Windows package to load the animated sticker library and desktop ping preview.</p>');
+  return;
+ }
+ chosenReaction='';reactionFamily='';
+ modal('Animated Cat Reaction & Team Ping','<div id="reaction-families" class="reaction-families"></div>'+
+  '<p class="reaction-explanation">Choose a sticker to preview a ping on this PC. Teammate delivery needs shared workspace sign-in.</p>'+
+  '<div id="reaction-grid" class="reaction-grid"></div>',null,'',true);
+ $('.form-actions',dialog).innerHTML=button('Close','close')+
+  button('Preview in MeowSheet','preview-cat','tinted','','',true)+button('Test desktop ping','preview-cat-desktop','primary','','',true);
+ paintReactions();
+}
+function paintReactions(){
+ const families=Object.entries(reactionLibrary.families);
+ $('#reaction-families',dialog).innerHTML=[...families,['','All']].map(([id,label])=>{
+  const count=reactionLibrary.stickers.filter(sticker=>!id||sticker.family===id).length;
+  return '<button type="button" data-action="reaction-family" data-id="'+esc(id)+'" aria-pressed="'+(reactionFamily===id)+
+   '">'+esc(label)+' ('+count+')</button>';
+ }).join('');
+ const cards=reactionLibrary.stickers.filter(sticker=>!reactionFamily||sticker.family===reactionFamily);
+ $('#reaction-grid',dialog).innerHTML=cards.map(sticker=>'<button type="button" class="sticker-card" data-action="choose-reaction" data-id="'+esc(sticker.id)+
+  '" aria-pressed="'+(chosenReaction===sticker.id)+'"><img src="/stickers/'+esc(sticker.id)+'.webp" alt="" loading="lazy">'+
+  '<strong>'+esc(sticker.title)+'</strong><span>'+esc(sticker.action)+'</span></button>').join('');
+}
+async function previewCat(desktop){
+ if(!chosenReaction)return;
+ if(desktop&&!window.chrome?.webview){notify('Desktop pings require the native Windows launcher.');return;}
+ await api('/api/reactions/test','POST',{sticker:chosenReaction,desktop});
+ dialog.close();await checkReactionPings();
+}
+async function checkReactionPings(){
+ if(reactionBusy)return;
+ reactionBusy=true;
+ try{
+  const {ping}=await api('/api/reactions/inbox','POST');
+  if(!ping)return;
+  const library=reactionLibrary||await api('/api/reactions');
+  const sticker=library.stickers.find(item=>item.id===ping.sticker);
+  if(!sticker)return;
+  if(window.chrome?.webview&&(ping.desktop||document.visibilityState!=='visible'||!document.hasFocus())){
+   window.chrome.webview.postMessage(['reaction',sticker.id,''].join('\n'));
+   return;
+  }
+  const banner=$('#reaction-banner');
+  banner.innerHTML='<img src="/stickers/'+esc(sticker.id)+'.webp" alt=""><div><strong>Cat Reaction Ping</strong><p>'+
+   esc(sticker.title)+'</p></div>'+button('Dismiss','dismiss-reaction','icon','close');
+  banner.classList.add('visible');
+  clearTimeout(reactionTimer);
+  reactionTimer=setTimeout(()=>banner.classList.remove('visible'),6500);
+ }catch{}finally{reactionBusy=false;}
+}
+window.checkDesktopBackground=()=>{checkReminderAlerts();checkReactionPings();};
 function nativeNotification(kind,title,body){
  window.chrome?.webview?.postMessage([kind,title,body].join('\n'));
 }
@@ -112,6 +173,15 @@ const actionHandlers={
   if(reachable)notify('Local workspace refreshed.');
  },
  'full-window':()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
+ 'cat-ping':showReactionPicker,
+ 'reaction-family':key=>{reactionFamily=key;paintReactions();},
+ 'choose-reaction':(key,control)=>{
+  chosenReaction=key;
+  $$('.sticker-card',dialog).forEach(card=>card.setAttribute('aria-pressed',String(card===control)));
+  $$('[data-action^="preview-cat"]',dialog).forEach(action=>action.disabled=false);
+ },
+ 'preview-cat':()=>previewCat(false),'preview-cat-desktop':()=>previewCat(true),
+ 'dismiss-reaction':()=>$('#reaction-banner').classList.remove('visible'),
  backup:()=>exportFile('MeowSheet-'+today()+'.json',JSON.stringify(state,null,2),'application/json')
 };
 document.addEventListener('click',async e=>{
@@ -152,6 +222,10 @@ view.addEventListener('scroll',e=>{
 },true);
 view.addEventListener('change',e=>{
  const el=e.target;
+ if(el.id==='startup-enabled'){
+  el.disabled=true;
+  window.chrome?.webview?.postMessage('startup\n'+(el.checked?'on':'off')+'\n');
+ }
  if(el.id==='select-all'){
   const rows=filteredRows();
   rows.forEach(r=>el.checked?selected.add(r.id):selected.delete(r.id));paintWorksheet();

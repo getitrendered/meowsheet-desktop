@@ -8,10 +8,12 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("MeowSheet Studio")]
 [assembly: AssemblyProduct("MeowSheet Studio")]
@@ -69,6 +71,7 @@ internal static class Launcher
         if (String.IsNullOrEmpty(appData))
             appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MeowSheet");
         Directory.CreateDirectory(appData);
+        RegisterStartupOnce(appData);
         var profile = Path.Combine(appData, "WebViewProfile");
         var bridgeInfo = new ProcessStartInfo(program, Quote(script) + " " + port + " " + key) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -94,7 +97,7 @@ internal static class Launcher
                     {
                         if (await bridge.StandardOutput.ReadLineAsync() != "RESTART" || desktop.IsDisposed) return;
                         restart = true;
-                        desktop.Close();
+                        desktop.Quit();
                     };
                     Application.Run(desktop);
                 }
@@ -106,18 +109,53 @@ internal static class Launcher
             }
         }
     }
+
+    internal static bool LaunchAtStartup()
+    {
+        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return false;
+        using (var startup = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+            return startup != null && String.Equals(startup.GetValue("MeowSheetDesktop") as string,
+                Quote(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static void SetLaunchAtStartup(bool enable)
+    {
+        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return;
+        using (var startup = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        {
+            if (enable) startup.SetValue("MeowSheetDesktop", Quote(Application.ExecutablePath), RegistryValueKind.String);
+            else if (LaunchAtStartup()) startup.DeleteValue("MeowSheetDesktop", false);
+        }
+    }
+
+    private static void RegisterStartupOnce(string directory)
+    {
+        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return;
+        var marker = Path.Combine(directory, "startup-configured");
+        if (File.Exists(marker)) return;
+        try
+        {
+            SetLaunchAtStartup(true);
+            File.WriteAllText(marker, "");
+        }
+        catch (UnauthorizedAccessException) { }
+        catch (System.Security.SecurityException) { }
+    }
 }
 
 internal sealed class DesktopWindow : Form
 {
     private readonly WebView2 web = new WebView2();
     private readonly NotifyIcon notifications = new NotifyIcon();
+    private readonly System.Windows.Forms.Timer background = new System.Windows.Forms.Timer { Interval = 5000 };
     private readonly Uri origin;
     private readonly string key;
     private readonly string profile;
     private FormWindowState previousState;
     private bool fullScreen;
+    private bool quitting;
     private string notificationPage = "notice";
+    private StickerWindow stickerWindow;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
@@ -134,6 +172,10 @@ internal sealed class DesktopWindow : Form
         notifications.Visible = true;
         notifications.BalloonTipClicked += OpenNotification;
         notifications.DoubleClick += (sender, args) => BringToFrontFromNotification();
+        var tray = new ContextMenuStrip();
+        tray.Items.Add("Open MeowSheet", null, (sender, args) => BringToFrontFromNotification());
+        tray.Items.Add("Quit MeowSheet", null, (sender, args) => Quit());
+        notifications.ContextMenuStrip = tray;
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1480, 950);
         MinimumSize = new Size(760, 480);
@@ -172,7 +214,13 @@ internal sealed class DesktopWindow : Form
             };
             core.NewWindowRequested += (view, request) => request.Handled = true;
             core.WebMessageReceived += ReceiveNotification;
+            core.NavigationCompleted += (view, completed) =>
+            {
+                if (completed.IsSuccess) PublishStartupPreference();
+            };
             core.ContainsFullScreenElementChanged += (view, change) => SetFullScreen(core.ContainsFullScreenElement);
+            background.Tick += CheckBackground;
+            background.Start();
             core.Navigate(new Uri(origin, "/?launch=" + key).AbsoluteUri);
         }
         catch (Exception error)
@@ -181,6 +229,21 @@ internal sealed class DesktopWindow : Form
             MessageBox.Show(this, error.Message, "Could not open MeowSheet", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
+    }
+
+    private async void CheckBackground(object sender, EventArgs args)
+    {
+        if (web.CoreWebView2 == null || IsDisposed) return;
+        try { await web.CoreWebView2.ExecuteScriptAsync("window.checkDesktopBackground && window.checkDesktopBackground()"); }
+        catch (InvalidOperationException) { }
+    }
+
+    private async void PublishStartupPreference()
+    {
+        if (web.CoreWebView2 == null || IsDisposed) return;
+        var enabled = Launcher.LaunchAtStartup() ? "true" : "false";
+        try { await web.CoreWebView2.ExecuteScriptAsync("window.desktopStartupChanged && window.desktopStartupChanged(" + enabled + ")"); }
+        catch (InvalidOperationException) { }
     }
 
     private void ReceiveNotification(object sender, CoreWebView2WebMessageReceivedEventArgs notification)
@@ -192,7 +255,25 @@ internal sealed class DesktopWindow : Form
         try { message = notification.TryGetWebMessageAsString(); }
         catch (ArgumentException) { return; }
         var fields = message.Split(new[] { '\n' }, 3);
-        if (fields.Length != 3 || (fields[0] != "notice" && fields[0] != "update")) return;
+        if (fields.Length != 3) return;
+        if (fields[0] == "startup" && (fields[1] == "on" || fields[1] == "off"))
+        {
+            try { Launcher.SetLaunchAtStartup(fields[1] == "on"); }
+            catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
+            PublishStartupPreference();
+            return;
+        }
+        if (fields[0] == "reaction" && Regex.IsMatch(fields[1], "^[a-z-]{3,40}$"))
+        {
+            if (stickerWindow != null && !stickerWindow.IsDisposed) stickerWindow.Close();
+            stickerWindow = new StickerWindow(web.CoreWebView2.Environment,
+                new Uri(origin, "/reactions/overlay?sticker=" + fields[1]));
+            stickerWindow.Show();
+            System.Media.SystemSounds.Asterisk.Play();
+            return;
+        }
+        if (fields[0] != "notice" && fields[0] != "update") return;
         notificationPage = fields[0];
         var title = fields[1].Substring(0, Math.Min(fields[1].Length, 63));
         var body = fields[2].Trim();
@@ -209,12 +290,32 @@ internal sealed class DesktopWindow : Form
 
     private void BringToFrontFromNotification()
     {
+        if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
     }
 
+    internal void Quit()
+    {
+        quitting = true;
+        Close();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs args)
+    {
+        if (!quitting && args.CloseReason == CloseReason.UserClosing)
+        {
+            args.Cancel = true;
+            Hide();
+        }
+        base.OnFormClosing(args);
+    }
+
     protected override void OnFormClosed(FormClosedEventArgs args)
     {
+        background.Dispose();
+        if (stickerWindow != null && !stickerWindow.IsDisposed) stickerWindow.Close();
+        notifications.ContextMenuStrip.Dispose();
         notifications.Dispose();
         base.OnFormClosed(args);
     }
@@ -234,5 +335,61 @@ internal sealed class DesktopWindow : Form
             FormBorderStyle = FormBorderStyle.Sizable;
             WindowState = previousState;
         }
+    }
+}
+
+internal sealed class StickerWindow : Form
+{
+    private readonly WebView2 web = new WebView2();
+    private readonly System.Windows.Forms.Timer dismiss = new System.Windows.Forms.Timer { Interval = 7000 };
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+            return parameters;
+        }
+    }
+
+    internal StickerWindow(CoreWebView2Environment environment, Uri url)
+    {
+        Text = "MeowSheet Cat Reaction Ping";
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        ClientSize = new Size(290, 280);
+        var workArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Location = new Point(workArea.Right - Width - 18, workArea.Bottom - Height - 18);
+        web.Dock = DockStyle.Fill;
+        web.DefaultBackgroundColor = Color.FromArgb(248, 251, 248);
+        Controls.Add(web);
+        dismiss.Tick += (sender, args) => Close();
+        Shown += async (sender, args) =>
+        {
+            dismiss.Start();
+            try
+            {
+                await web.EnsureCoreWebView2Async(environment);
+                if (IsDisposed) return;
+                var core = web.CoreWebView2;
+                core.Settings.AreDefaultContextMenusEnabled = false;
+                core.Settings.IsStatusBarEnabled = false;
+                core.NavigationStarting += (view, nav) => { if (nav.Uri != url.AbsoluteUri) nav.Cancel = true; };
+                core.NewWindowRequested += (view, popup) => popup.Handled = true;
+                core.Navigate(url.AbsoluteUri);
+            }
+            catch (Exception) { if (!IsDisposed) Close(); }
+        };
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs args)
+    {
+        dismiss.Dispose();
+        base.OnFormClosed(args);
     }
 }

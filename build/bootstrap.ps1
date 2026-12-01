@@ -18,6 +18,7 @@ $files = @('billing.js','bootstrap.cjs','events.js','index.html','operations.js'
 foreach ($name in $files) {
     Copy-Item -LiteralPath (Join-Path $root "app/$name") -Destination $app
 }
+Copy-Item -LiteralPath (Join-Path $root 'app/stickers') -Recurse -Destination $app
 Copy-Item -LiteralPath $NodePath -Destination (Join-Path $app 'node.exe')
 Copy-Item -LiteralPath $NodeLicensePath -Destination (Join-Path $app 'Node-LICENSE.txt')
 foreach ($dll in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll')) {
