@@ -29,7 +29,7 @@ dialog{border:1px solid #e6e0f3;border-radius:17px;padding:0;width:min(580px,cal
 .workbook .toolbar{padding:6px 13px;background:#faf9fd;border-top:0;border-bottom-color:#dcd9e7}
 .workbook .button{padding:6px 9px}.workbook select{height:30px}.workbook .search input{width:175px}
 .workbook .grid-scroll{max-height:none;flex:1;min-height:0;background-color:#fff;scrollbar-gutter:stable}
-.worksheet{min-width:805px}.worksheet th,.worksheet td{height:31px;padding:2px 8px;border-right:1px solid #eceaf2;border-bottom-color:#eceaf2}.worksheet th{background:#f1eff8;border-bottom-color:#dad5e8;color:#564e6c;font-size:10.5px}
+.worksheet{min-width:805px}.worksheet-remarks{width:clamp(130px,calc(40vw - 233px),600px)}.worksheet th,.worksheet td{height:31px;padding:2px 8px;border-right:1px solid #eceaf2;border-bottom-color:#eceaf2}.worksheet th{background:#f1eff8;border-bottom-color:#dad5e8;color:#564e6c;font-size:10.5px}
 .worksheet th:first-child,.worksheet td:first-child{text-align:center;padding-left:4px;padding-right:4px}.worksheet th:nth-child(2),.worksheet .serial{text-align:center;background:#faf9fc}.worksheet .serial{font-variant-numeric:tabular-nums;color:#6a647e}.worksheet tr:hover td{background:#f9f6ff}.worksheet .cell{padding:2px 3px;line-height:1.43}.worksheet .service{font-weight:600}
 .worksheet th input[type=checkbox],.worksheet td input[type=checkbox]{width:13px;height:13px;margin:0;accent-color:#664cde;vertical-align:middle}
 .worksheet .group-row td{text-align:left;padding:2px 8px;border-top:1px solid #e7dcff}.group-head .button{padding:3px 7px}
