@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -25,7 +26,7 @@ internal static class Launcher
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using (var windowLock = new Mutex(false, @"Local\MeowSheetStudioDesktop"))
+        using (var windowLock = new Mutex(false, WorkspaceMutex()))
         {
             if (!windowLock.WaitOne(0))
             {
@@ -36,6 +37,16 @@ internal static class Launcher
             catch (Exception error) { MessageBox.Show(error.Message, "MeowSheet Studio", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             finally { windowLock.ReleaseMutex(); }
         }
+    }
+
+    private static string WorkspaceMutex()
+    {
+        const string name = @"Local\MeowSheetStudioDesktop";
+        var configured = Environment.GetEnvironmentVariable("MEOWSHEET_DATA");
+        if (String.IsNullOrWhiteSpace(configured)) return name;
+        var path = Path.GetFullPath(configured).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant();
+        using (var sha = SHA256.Create())
+            return name + "-" + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(path))).Replace("-", "");
     }
 
     private static bool RunDesktop()
@@ -100,11 +111,13 @@ internal static class Launcher
 internal sealed class DesktopWindow : Form
 {
     private readonly WebView2 web = new WebView2();
+    private readonly NotifyIcon notifications = new NotifyIcon();
     private readonly Uri origin;
     private readonly string key;
     private readonly string profile;
     private FormWindowState previousState;
     private bool fullScreen;
+    private string notificationPage = "notice";
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
@@ -116,6 +129,11 @@ internal sealed class DesktopWindow : Form
         this.profile = profile;
         Text = "MeowSheet";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        notifications.Icon = Icon;
+        notifications.Text = "MeowSheet";
+        notifications.Visible = true;
+        notifications.BalloonTipClicked += OpenNotification;
+        notifications.DoubleClick += (sender, args) => BringToFrontFromNotification();
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1480, 950);
         MinimumSize = new Size(760, 480);
@@ -153,6 +171,7 @@ internal sealed class DesktopWindow : Form
                     navigation.Cancel = true;
             };
             core.NewWindowRequested += (view, request) => request.Handled = true;
+            core.WebMessageReceived += ReceiveNotification;
             core.ContainsFullScreenElementChanged += (view, change) => SetFullScreen(core.ContainsFullScreenElement);
             core.Navigate(new Uri(origin, "/?launch=" + key).AbsoluteUri);
         }
@@ -162,6 +181,42 @@ internal sealed class DesktopWindow : Form
             MessageBox.Show(this, error.Message, "Could not open MeowSheet", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
+    }
+
+    private void ReceiveNotification(object sender, CoreWebView2WebMessageReceivedEventArgs notification)
+    {
+        Uri source;
+        if (!Uri.TryCreate(notification.Source, UriKind.Absolute, out source) ||
+            source.GetLeftPart(UriPartial.Authority) != origin.GetLeftPart(UriPartial.Authority)) return;
+        string message;
+        try { message = notification.TryGetWebMessageAsString(); }
+        catch (ArgumentException) { return; }
+        var fields = message.Split(new[] { '\n' }, 3);
+        if (fields.Length != 3 || (fields[0] != "notice" && fields[0] != "update")) return;
+        notificationPage = fields[0];
+        var title = fields[1].Substring(0, Math.Min(fields[1].Length, 63));
+        var body = fields[2].Trim();
+        if (body.Length > 240) body = body.Substring(0, 237) + "...";
+        notifications.ShowBalloonTip(7000, title, body, ToolTipIcon.None);
+    }
+
+    private async void OpenNotification(object sender, EventArgs args)
+    {
+        BringToFrontFromNotification();
+        if (web.CoreWebView2 != null)
+            await web.CoreWebView2.ExecuteScriptAsync("window.openDesktopNotification('" + notificationPage + "')");
+    }
+
+    private void BringToFrontFromNotification()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs args)
+    {
+        notifications.Dispose();
+        base.OnFormClosed(args);
     }
 
     private void SetFullScreen(bool enabled)

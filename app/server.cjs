@@ -18,9 +18,11 @@ const config = path.join(packaged,'supabase.json');
 fs.mkdirSync(directory, {recursive:true});
 const db = new DatabaseSync(path.join(directory,'studio.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, body TEXT NOT NULL)');
+db.exec('CREATE TABLE IF NOT EXISTS desktop_alerts (key TEXT PRIMARY KEY)');
 db.prepare('INSERT OR IGNORE INTO workspace VALUES (1, 1, ?)').run(fs.existsSync(seed)?fs.readFileSync(seed,'utf8'):JSON.stringify(emptyWorkspace));
 const read = db.prepare('SELECT version, body FROM workspace WHERE id=1');
 const save = db.prepare('UPDATE workspace SET version=version+1, body=? WHERE id=1 AND version=?');
+const claimAlert = db.prepare('INSERT OR IGNORE INTO desktop_alerts VALUES (?)');
 const source = fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8')):null;
 const sourceTables = ['workspaces','clients','work_items','project_groups','deal_groups','payment_receipts','invoices'];
 let installing = false;
@@ -66,6 +68,22 @@ async function readSupabase(req,res){
   const count=result.headers.get('content-range')?.split('/').pop();
   return json(res,200,{rows,count:count && /^\d+$/.test(count)?Number(count):null});
 }
+function reminderAlerts(){
+  const workspace=JSON.parse(read.get().body);
+  if(workspace.settings.desktopAlerts===false)return [];
+  const now=Date.now();
+  const alerts=[];
+  for(const notice of workspace.notices) {
+    if(notice.status==='Completed')continue;
+    const due=new Date(notice.date+'T'+String(notice.time||'00:00').slice(0,5)+':00+05:30').getTime();
+    const time=due-now;
+    if(!Number.isFinite(time)||time>30*60000)continue;
+    const stage=time<=0?'overdue':'soon';
+    const key=['notice',notice.id,due,stage].join(':');
+    if(claimAlert.run(key).changes)alerts.push({title:notice.title,stage,minutes:Math.max(1,Math.ceil(time/60000))});
+  }
+  return alerts;
+}
 const server=http.createServer(async (req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -95,6 +113,13 @@ const server=http.createServer(async (req,res)=>{
     }
     if(url.pathname==='/api/supabase' && req.method==='GET')return json(res,200,{url:source?.url||'',tables:sourceTables});
     if(url.pathname==='/api/supabase/read' && req.method==='POST')return await readSupabase(req,res);
+    if(url.pathname==='/api/notifications/reminders' && req.method==='POST')return json(res,200,{alerts:reminderAlerts()});
+    if(url.pathname==='/api/notifications/update' && req.method==='POST') {
+      const {version:next}=await getBody(req,1000);
+      const enabled=JSON.parse(read.get().body).settings.desktopAlerts!==false;
+      const notify=enabled&&updates.isVersion(next)&&updates.compare(next,version)>0&&!!claimAlert.run('release:'+next).changes;
+      return json(res,200,{notify});
+    }
     if(url.pathname==='/api/updates' && req.method==='GET')return json(res,200,{version,pending:updates.pending(directory,version),...progress});
     if(url.pathname==='/api/updates/check' && req.method==='POST')return json(res,200,await updates.check(version));
     if(url.pathname==='/api/updates/install' && req.method==='POST') {

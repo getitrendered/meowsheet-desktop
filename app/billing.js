@@ -8,6 +8,7 @@ function settings(){
  const details=state.settings;
  return heading('Settings','Set up your invoice identity, payment details and data sources.')+
  panel('Business & invoice settings','<div class="settings-pad"><form id="business-form">'+fields(...businessFields.map(([key,label,type])=>input(label,key,details[key]??(key==='business'?'Get It Rendered':key==='prefix'?'GIR':''),{type,full:type==='textarea'})))+
+ input('Windows notifications for reminders and updates','desktopAlerts',details.desktopAlerts!==false,{type:'checkbox'})+
  '<div class="actions" style="margin-top:14px"><button class="button primary" type="submit">Save settings</button></div></form></div>')+
  panel('Desktop updates','<div class="settings-pad"><div class="actions">'+button('Check for updates','check-updates','tinted','export')+
  '<span id="desktop-update-status" class="muted" role="status">Get new releases from the MeowSheet Desktop repository.</span></div></div>')+
@@ -15,7 +16,7 @@ function settings(){
  button('Download local backup','backup','','export')+'</div></div>')+
  panel('Workbook import notes',state.diagnostics.length?table(['Finding','Client','Details','Amount'],state.diagnostics.map(d=>[esc(d.category),esc(d.client),esc(d.detail),d.amount==null?'—':money(d.amount)])):empty('No source notes.'));
 }
-let checkingDesktop=false, updateBusy=false, businessDirty=false;
+let checkingDesktop=false, updateBusy=false, businessDirty=false, promptedVersion='';
 async function checkForDesktopUpdate(_, control){
  if(checkingDesktop)return;
  const manual=!!control;
@@ -33,6 +34,8 @@ async function checkForDesktopUpdate(_, control){
   const update=await api('/api/updates/check','POST');
   if(status)status.textContent=update.available?'Version '+update.version+' is available.':'MeowSheet '+update.current+' is up to date.';
   if(!update.available)return;
+  notifyDesktopUpdate(update.version);
+  if(!manual&&promptedVersion===update.version)return;
   if(manual||desktopCanPrompt())showAvailableUpdate(update);
   else {
    const retry=setInterval(()=>{
@@ -47,6 +50,7 @@ function desktopCanPrompt(){
  return state&&!dialog.open&&!saving&&!businessDirty&&!document.activeElement?.matches('input,textarea,select');
 }
 function showAvailableUpdate(update){
+ promptedVersion=update.version;
  modal('MeowSheet update found','<div class="update-heading"><span class="update-icon">'+icon('export')+
   '</span><div><h3>MeowSheet '+esc(update.version)+'</h3><p>Current version '+esc(update.current)+'</p></div></div>'+
   '<h3 class="notes-title">Release notes</h3><div class="release-notes">'+esc((update.notes||'No release notes were included.')

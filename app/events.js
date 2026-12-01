@@ -28,6 +28,31 @@ function deleteRows(){
  },'Delete rows');
 }
 function findRecord(s,key){return s.find(r=>r.id===key);}
+function nativeNotification(kind,title,body){
+ window.chrome?.webview?.postMessage([kind,title,body].join('\n'));
+}
+async function checkReminderAlerts(){
+ if(!window.chrome?.webview)return;
+ try{
+  const {alerts}=await api('/api/notifications/reminders','POST');
+  if(!alerts.length)return;
+  const overdue=alerts.filter(alert=>alert.stage==='overdue');
+  const upcoming=alerts.filter(alert=>alert.stage==='soon');
+  const title=overdue.length?(overdue.length===1?'Overdue reminder':overdue.length+' overdue reminders'):
+   upcoming.length===1?'Reminder due soon':upcoming.length+' reminders due soon';
+  const body=[...overdue,...upcoming].slice(0,3).map(alert=>
+   (alert.stage==='overdue'?'Overdue: ':'Due in '+alert.minutes+' min: ')+alert.title).join('\n');
+  nativeNotification('notice',title,body+(alerts.length>3?'\n+'+(alerts.length-3)+' more':''));
+ }catch{}
+}
+async function notifyDesktopUpdate(version){
+ if(!window.chrome?.webview)return;
+ try{
+  const {notify}=await api('/api/notifications/update','POST',{version});
+  if(notify)nativeNotification('update','MeowSheet update available','Version '+version+' is ready to download in Settings.');
+ }catch{}
+}
+window.openDesktopNotification=kind=>go(kind==='notice'?'Notice Board':'Settings');
 const actionHandlers={
  retry:()=>load(true),close:()=>dialog.close(),back:goBack,row:()=>addRow(),cell:(_,b)=>editCell(b),
  multiple:()=>clientId?addMultiple():editClient(),smart:smartUpdate,group:()=>groupEditor(false),'add-group':()=>groupEditor(true),
@@ -164,6 +189,7 @@ view.addEventListener('submit',async e=>{
  if(e.target.id!=='business-form')return;
  e.preventDefault();
  const data=Object.fromEntries(new FormData(e.target));
+ data.desktopAlerts=data.desktopAlerts==='on';
  if(num(data.taxRate)>100){notify('Enter a tax rate from 0 to 100.');return;}
  try{await change(d=>d.settings=data,'Business settings saved.');businessDirty=false;}
  catch(error){notify(error.message);}
@@ -172,5 +198,8 @@ dialog.addEventListener('close',()=>{if(pendingRemote)load(true);});
 dialog.addEventListener('cancel',e=>{if(updateBusy)e.preventDefault();});
 load(true);
 setTimeout(()=>checkForDesktopUpdate(),2600);
+setInterval(()=>checkForDesktopUpdate(),30*60000);
+setTimeout(checkReminderAlerts,1000);
+setInterval(checkReminderAlerts,30000);
 setInterval(()=>load(),5500);
 setInterval(()=>{if(page==='Notice Board'&&!dialog.open&&state)render(true);},60000);
