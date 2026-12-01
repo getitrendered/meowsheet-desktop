@@ -228,7 +228,8 @@ const actionHandlers={
  },
  'send-cat':sendCat,
  'dismiss-reaction':()=>$('#reaction-banner').classList.remove('visible'),
- backup:()=>exportFile('MeowSheet-'+today()+'.json',JSON.stringify(state,null,2),'application/json')
+ backup:()=>exportFile('MeowSheet-'+today()+'.json',JSON.stringify(state,null,2),'application/json'),
+ 'view-backups':showBackups,'restore-backup':restoreBackup
 };
 document.addEventListener('click',async e=>{
  const nav=e.target.closest('[data-page]');
@@ -281,6 +282,7 @@ view.addEventListener('scroll',e=>{
  $('#worksheet-rows',view)?.insertAdjacentHTML('beforeend',draftRows(drafts,drafts+24));
  drafts+=24;
 },true);
+const modifiedCheckboxes=new WeakSet();
 view.addEventListener('change',e=>{
  const el=e.target;
  if(el.id==='startup-enabled'){
@@ -288,10 +290,10 @@ view.addEventListener('change',e=>{
   window.chrome?.webview?.postMessage('startup\n'+(el.checked?'on':'off')+'\n');
  }
  if(el.id==='select-all'){
-  const rows=filteredRows();
-  rows.forEach(r=>el.checked?selected.add(r.id):selected.delete(r.id));paintWorksheet();
+  const rows=$$('[data-row]',view);
+  rows.forEach(r=>el.checked?selected.add(r.dataset.row):selected.delete(r.dataset.row));paintSelection();
  }
- if(el.dataset.select)selectWorksheetRow(el.dataset.select,{checked:el.checked,focus:'[data-select]'});
+ if(el.dataset.select&&!modifiedCheckboxes.delete(el))selectWorksheetRow(el.dataset.select,{checked:el.checked,focus:'[data-select]'});
  if(el.id==='status-filter'){filter=el.value;selected.clear();lastSelected='';paintWorksheet();}
  if(el.id==='bulk-status'&&el.value){applyStatus(el.value);el.value='';}
  if(el.id==='revenue-year'){year=el.value;openMonths.clear();render();}
@@ -315,7 +317,7 @@ function selectWorksheetRow(id,{range=false,add=false,checked,focus}={}){
   else{selected.clear();selected.add(id);}
   lastSelected=id;
  }
- paintWorksheet();
+ paintSelection();
  if(focus)$$('[data-row]',view).find(row=>row.dataset.row===id)?.querySelector(focus)?.focus({preventScroll:true});
 }
 view.addEventListener('click',e=>{
@@ -323,12 +325,22 @@ view.addEventListener('click',e=>{
  const add=e.ctrlKey||e.metaKey;
  const number=e.target.closest('.row-number'), checkbox=e.target.closest('[data-select]');
  if(!row||(!number&&!e.shiftKey&&!add)||e.target.closest('.inline-cell'))return;
- e.preventDefault();e.stopPropagation();
+ if(checkbox)modifiedCheckboxes.add(checkbox);else e.preventDefault();
+ e.stopPropagation();
  const options={range:e.shiftKey,add,focus:number?'.row-number':checkbox?'[data-select]':null};
  // A modified checkbox has already toggled natively for the click event.
  if(checkbox&&add&&!e.shiftKey)options.checked=checkbox.checked;
  selectWorksheetRow(row.dataset.row,options);
+ if(checkbox)setTimeout(()=>modifiedCheckboxes.delete(checkbox),0);
 });
+document.addEventListener('click',e=>{
+ if(page!=='Worksheet'||dialog.open||e.shiftKey||e.ctrlKey||e.metaKey||e.target.closest(
+  '.row-number,[data-select],#select-all,#bulk-status,[data-action="group"],[data-action="add-group"],[data-action="row-actions"]'))return;
+ const row=e.target.closest('[data-row]');
+ lastSelected=row?.dataset.row||'';
+ if(!selected.size||!$('#select-all',view))return;
+ selected.clear();paintSelection();
+},true);
 view.addEventListener('toggle',e=>{
  if(!e.target.dataset.month||!e.target.isConnected)return;
  if(e.target.open)openMonths.add(e.target.dataset.month);else openMonths.delete(e.target.dataset.month);
@@ -344,7 +356,15 @@ view.addEventListener('submit',async e=>{
  const data=Object.fromEntries(new FormData(e.target));
  data.desktopAlerts=data.desktopAlerts==='on';
  if(num(data.taxRate)>100){notify('Enter a tax rate from 0 to 100.');return;}
- try{await change(d=>d.settings=data,'Business settings saved.');businessDirty=false;}
+ try{
+  const {invoiceLogoFile,removeInvoiceLogo,...settings}=data;
+  const uploaded=invoiceLogoFile?.size?await prepareInvoiceLogo(invoiceLogoFile):null;
+  await change(d=>{
+   const current=d.settings.invoiceLogo;
+   d.settings={...d.settings,...settings,invoiceLogo:uploaded||(removeInvoiceLogo?'':current||'')};
+  },'Business settings saved.');
+  businessDirty=false;
+ }
  catch(error){notify(error.message);}
 });
 dialog.addEventListener('close',()=>{if(pendingRemote)load(true);});

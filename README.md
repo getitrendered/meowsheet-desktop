@@ -28,6 +28,12 @@ Windows notifications flag reminders within 30 minutes of their deadline, overdu
 
 Keep the pairing code private. Supabase stores an encrypted copy of the worksheet. If the connection goes down, you can view the last synced copy until it reconnects. Simultaneous saves are checked against the shared version; when a newer copy wins, refresh and reapply your edit.
 
+## Backups and invoices
+
+Open **Settings → Backups → View backups** to see the daily snapshots saved on this PC while MeowSheet is running. Restoring creates a safety snapshot first. A restore in a connected shared workspace updates the worksheet on both PCs.
+
+Set the company logo under **Settings → Business & invoice settings**. Saved invoices open from the **Invoices** tab and can be printed or saved as PDF. Historical line items are reconstructed only when the original import has a unique match.
+
 ## Data
 
 The public release starts with an empty local workspace. A private bootstrap can include a workbook seed and a read-only Supabase configuration. Any existing local SQLite workspace takes precedence over bundled seed data. Release updates contain application files only.

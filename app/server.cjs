@@ -16,15 +16,70 @@ const emptyWorkspace = {schema:1,settings:{}, ...Object.fromEntries(arrays.map(k
 const seed = path.join(packaged,'studio.seed.json');
 const config = path.join(packaged,'supabase.json');
 const logo = path.join(packaged,'logo.png');
+const originalWorkbook=fs.existsSync(seed)?fs.readFileSync(seed,'utf8'):null;
 fs.mkdirSync(directory, {recursive:true});
 const db = new DatabaseSync(path.join(directory,'studio.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, body TEXT NOT NULL)');
 db.exec('CREATE TABLE IF NOT EXISTS desktop_alerts (key TEXT PRIMARY KEY)');
 db.exec('CREATE TABLE IF NOT EXISTS desktop_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
-db.prepare('INSERT OR IGNORE INTO workspace VALUES (1, 1, ?)').run(fs.existsSync(seed)?fs.readFileSync(seed,'utf8'):JSON.stringify(emptyWorkspace));
+db.exec(`CREATE TABLE IF NOT EXISTS workspace_backups (
+  id TEXT PRIMARY KEY, scope TEXT NOT NULL, day TEXT NOT NULL,
+  created TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_backup_daily ON workspace_backups(scope,day) WHERE kind='daily';`);
+db.prepare('INSERT OR IGNORE INTO workspace VALUES (1, 1, ?)').run(originalWorkbook||JSON.stringify(emptyWorkspace));
 const read = db.prepare('SELECT version, body FROM workspace WHERE id=1');
 const save = db.prepare('UPDATE workspace SET version=version+1, body=? WHERE id=1 AND version=?');
 const claimAlert = db.prepare('INSERT OR IGNORE INTO desktop_alerts VALUES (?)');
+const addBackup=db.prepare('INSERT OR IGNORE INTO workspace_backups VALUES (?,?,?,?,?,?,?)');
+const listBackups=db.prepare('SELECT id,day,created,kind,revision FROM workspace_backups WHERE scope=? ORDER BY created DESC');
+const readBackup=db.prepare('SELECT body FROM workspace_backups WHERE scope=? AND id=?');
+const localDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
+const dailyBackedUp=new Map();
+function backupScope(code){return code?keyFor(code,'backup-scope').toString('hex'):'local';}
+function saveBackup(scope,version,body,kind='daily'){
+  const now=new Date(), day=localDay.format(now);
+  if(kind==='daily'&&dailyBackedUp.get(scope)===day)return;
+  addBackup.run(crypto.randomUUID(),scope,day,now.toISOString(),kind,version,body);
+  if(kind==='daily')dailyBackedUp.set(scope,day);
+}
+function recoverInvoiceLines(workbook){
+  const result=new Map();
+  if(!workbook)return result;
+  const {items,invoices}=JSON.parse(workbook);
+  const pools=new Map();
+  for(const r of items){
+    if(!r.onInvoice||r.status==='Discarded')continue;
+    const key=r.client+'|'+(r.group||'');
+    if(!pools.has(key))pools.set(key,[]);
+    pools.get(key).push(r);
+  }
+  const matches=new Map();
+  for(const invoice of invoices.filter(i=>i.historical)){
+    const count=Number(invoice.rowCount), poolsForClient=[...pools.values()].filter(a=>a[0].client===invoice.client);
+    const date=invoice.paidDate==='—'?null:invoice.paidDate;
+    const candidates=poolsForClient.flatMap(a=>count===1?a.map(r=>[r]):[a]).filter(rows=>{
+      if(rows.length!==count||!rows.every(r=>date?r.paidDate===date:r.date<=invoice.date))return false;
+      const total=field=>rows.reduce((value,r)=>value+Number(r[field]||0),0);
+      return [total('quoted'),total('effective')].some(sum=>Math.abs(Number(invoice.subtotal)-sum)<=.05);
+    });
+    if(candidates.length===1)matches.set(invoice.id,candidates[0]);
+  }
+  const counts=new Map();
+  for(const rows of matches.values())for(const r of rows)counts.set(r.id,(counts.get(r.id)||0)+1);
+  for(const [invoice,rows] of matches){
+    if(rows.some(r=>counts.get(r.id)!==1))continue;
+    result.set(invoice,rows.map(r=>({service:r.service,qty:r.qty,rate:r.rate,amount:r.quoted})));
+  }
+  return result;
+}
+const recoveredInvoices=recoverInvoiceLines(originalWorkbook);
+function addRecoveredInvoices(state){
+  for(const invoice of state.invoices){
+    if(invoice.historical&&!invoice.lines&&recoveredInvoices.has(invoice.id))invoice.lines=recoveredInvoices.get(invoice.id);
+  }
+  return state;
+}
 const source = fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8')):null;
 const stickerDirectory=path.join(packaged,'stickers');
 const stickerManifest=path.join(stickerDirectory,'library.json');
@@ -167,6 +222,14 @@ function cacheShared(version,state){
   if(!previous||previous.version<=version)setSetting.run('shared-cache',JSON.stringify({version,state}));
 }
 let workspaceModeChanging=false, activeWorkspaceWrites=0;
+function captureDailyBackup(){
+  const code=setting.get('shared')?.value;
+  if(code)return;
+  const row=read.get();
+  saveBackup('local',row.version,row.body);
+}
+captureDailyBackup();
+setInterval(captureDailyBackup,300000).unref();
 function equal(value, key) {
   const a=Buffer.from(value || ''), b=Buffer.from(key);
   return a.length===b.length && crypto.timingSafeEqual(a,b);
@@ -229,7 +292,7 @@ function reactionOverlay(res,sticker){
 const server=http.createServer(async (req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'");
   try {
     const url=new URL(req.url,'http://localhost');
     if (req.headers.host!=='127.0.0.1:'+port)return json(res,403,{error:'Invalid desktop host.'});
@@ -247,7 +310,9 @@ const server=http.createServer(async (req,res)=>{
         try{
           const remote=await sharedRequest(code,'read');
           if(!remote.state)throw new Error('Could not read the shared workspace.');
+          addRecoveredInvoices(remote.state);
           cacheShared(remote.version,remote.state);
+          saveBackup(backupScope(code),remote.version,JSON.stringify(remote.state));
           return json(res,200,{version:remote.version,state:remote.state,mode:'shared'});
         }catch(error){
           const cached=sharedCache();
@@ -256,7 +321,8 @@ const server=http.createServer(async (req,res)=>{
         }
       }
       const row=read.get();
-      return json(res,200,{version:row.version,state:JSON.parse(row.body),mode:'local'});
+      saveBackup('local',row.version,row.body);
+      return json(res,200,{version:row.version,state:addRecoveredInvoices(JSON.parse(row.body)),mode:'local'});
     }
     if(url.pathname==='/api/workspace' && req.method==='PUT') {
       const payload=await getBody(req);
@@ -274,9 +340,38 @@ const server=http.createServer(async (req,res)=>{
           return json(res,200,{version:remote.version});
         }finally{activeWorkspaceWrites--;}
       }
+      captureDailyBackup();
       if(!save.run(JSON.stringify(payload.state),payload.version).changes)
         return json(res,409,{error:'Another window saved a newer copy. Reload the local workspace and review your edit.'});
       return json(res,200,{version:payload.version+1});
+    }
+    if(url.pathname==='/api/backups' && req.method==='GET'){
+      return json(res,200,{backups:listBackups.all(backupScope(setting.get('shared')?.value))});
+    }
+    if(url.pathname==='/api/backups/restore' && req.method==='POST'){
+      const {id,version,mode}=await getBody(req,1000);
+      if(typeof id!=='string'||!Number.isSafeInteger(version))return json(res,400,{error:'Invalid backup request.'});
+      const code=setting.get('shared')?.value;
+      if(workspaceModeChanging||activeWorkspaceWrites||mode!==(code?'shared':'local'))
+        return json(res,409,{error:'The workspace changed. Refresh before restoring.'});
+      const scope=backupScope(code), snapshot=readBackup.get(scope,id);
+      if(!snapshot)return json(res,404,{error:'This backup is unavailable.'});
+      const restored=JSON.parse(snapshot.body);
+      if(!workspaceIsValid(restored))return json(res,400,{error:'This backup contains invalid workspace data.'});
+      workspaceModeChanging=true;
+      try{
+        const current=code?await sharedRequest(code,'read'):read.get();
+        if(current.version!==version)return json(res,409,{error:'A newer workspace is available. Refresh and review it before restoring.'});
+        saveBackup(scope,version,code?JSON.stringify(current.state):current.body,'before-restore');
+        if(code){
+          const remote=await sharedRequest(code,'write',version,restored);
+          if(remote.error)return json(res,409,{error:'The shared workspace changed during restore. Refresh and try again.'});
+          cacheShared(remote.version,restored);
+          return json(res,200,{version:remote.version});
+        }
+        save.run(snapshot.body,version);
+        return json(res,200,{version:version+1});
+      }finally{workspaceModeChanging=false;}
     }
     if(url.pathname==='/api/supabase' && req.method==='GET')return json(res,200,{url:source?.url||'',tables:sourceTables});
     if(url.pathname==='/api/supabase/read' && req.method==='POST')return await readSupabase(req,res);
@@ -304,7 +399,7 @@ const server=http.createServer(async (req,res)=>{
         const secret=pair;
         let remote=await sharedRequest(secret,'read');
         if(remote.error==='empty'&&action==='initialize')
-          remote=await sharedRequest(secret,'initialize',0,JSON.parse(read.get().body));
+          remote=await sharedRequest(secret,'initialize',0,addRecoveredInvoices(JSON.parse(read.get().body)));
         if(remote.error==='empty')return json(res,409,{error:'The owner must share their worksheet first.'});
         if(!remote.state)return json(res,409,{error:'This pairing code has not been provisioned for shared editing.'});
         if(pair!==secret)return json(res,409,{error:'The pairing code changed. Try again.'});

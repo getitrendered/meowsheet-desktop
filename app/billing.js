@@ -8,6 +8,9 @@ function settings(){
  const details=state.settings;
  return heading('Settings','Set up your invoice identity, payment details and data sources.')+
  panel('Business & invoice settings','<div class="settings-pad"><form id="business-form">'+fields(...businessFields.map(([key,label,type])=>input(label,key,details[key]??(key==='business'?'Get It Rendered':key==='prefix'?'GIR':''),{type,full:type==='textarea'})))+
+ '<div class="invoice-logo-settings">'+invoiceBrandPreview(details.invoiceLogo)+
+ '<label class="field">Company logo for invoices<input type="file" name="invoiceLogoFile" accept="image/png,image/jpeg,image/webp"></label>'+
+ (details.invoiceLogo?'<label><input type="checkbox" name="removeInvoiceLogo"> Remove logo</label>':'')+'</div>'+
  input('Windows notifications for reminders and updates','desktopAlerts',details.desktopAlerts!==false,{type:'checkbox'})+
  '<div class="actions" style="margin-top:14px"><button class="button primary" type="submit">Save settings</button></div></form></div>')+
  panel('Desktop updates','<div class="settings-pad"><div class="actions">'+button('Check for updates','check-updates','tinted','export')+
@@ -17,8 +20,48 @@ function settings(){
    '> Open MeowSheet when I sign in to Windows</label><p class="muted">Closing the window keeps MeowSheet in the tray. To stop it, use Quit MeowSheet from the tray menu.</p>':
    '<p class="muted">The current Windows launcher adds startup and background notifications.</p>')+'</div>')+
  panel('Team workspace','<div class="settings-pad"><p class="content-gap">Pair two PCs to send pings and open the shared worksheet. No sign-in is required.</p><div class="actions">'+button('Pair MeowSheet PCs','team','tinted','people')+
- button('Download local backup','backup','','export')+'</div></div>')+
+ '</div></div>')+
+ panel('Backups','<div class="settings-pad"><p class="content-gap">MeowSheet saves a daily snapshot on this PC when the workspace is available. Restoring also backs up the current state.</p>'+
+ '<div class="actions">'+button('View backups','view-backups','tinted','clock')+button('Download current workspace','backup','','export')+'</div></div>')+
  panel('Workbook import notes',state.diagnostics.length?table(['Finding','Client','Details','Amount'],state.diagnostics.map(d=>[esc(d.category),esc(d.client),esc(d.detail),d.amount==null?'—':money(d.amount)])):empty('No source notes.'));
+}
+function invoiceBrandPreview(logo){
+ return typeof logo==='string'&&/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(logo)?
+  '<img class="invoice-company-logo" src="'+esc(logo)+'" alt="Company logo">':'';
+}
+async function prepareInvoiceLogo(file){
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024)
+  throw new Error('Choose a PNG, JPEG or WebP logo up to 10 MB.');
+ const bitmap=await createImageBitmap(file);
+ try{
+  const scale=Math.min(1,480/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL('image/png');
+ }finally{bitmap.close();}
+}
+const backupTitle=b=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(b.created));
+async function showBackups(){
+ const {backups}=await api('/api/backups');
+ modal('Workspace backups',backups.length?table(['Created (IST)','Backup',''],backups.map(b=>[
+  esc(backupTitle(b)),b.kind==='before-restore'?'Before restore':'Daily',
+  button('Restore','restore-backup','','',b.id,mode==='shared-offline')
+ ])):empty('No backups yet for this workspace.'),null,'',true);
+}
+async function restoreBackup(id){
+ const {backups}=await api('/api/backups');
+ const backup=backups.find(b=>b.id===id);
+ if(!backup)return;
+ modal('Restore workspace backup?',
+  '<p>Restore the '+esc(backupTitle(backup))+' snapshot? This replaces '+(mode==='shared'?'the shared workspace for both PCs':'this local workspace')+
+  ', including worksheet rows, revenue, invoices and settings. MeowSheet will make a backup of the current state first.</p>',async()=>{
+   if(saving)throw new Error('Wait for the current edit to finish.');
+   await api('/api/backups/restore','POST',{id,version:revision,mode});
+   businessDirty=false;
+   await load(true);
+   notify('Workspace restored. The previous state is saved in Backups.');
+  },'Restore workspace');
 }
 let checkingDesktop=false, updateBusy=false, businessDirty=false, promptedVersion='';
 async function checkForDesktopUpdate(_, control){
@@ -142,7 +185,7 @@ function invoiceEditor(g){
     invoice={id:id(),number:base+String(sequence).padStart(4,'0'),client:c.id,date:data.date,status:'Issued',rowCount:live.length,group:group?.id,
      rowIds:live.map(r=>r.id),lines:live.map(r=>({service:r.service,qty:r.qty,rate:num(r.rate),amount:valueOf(r)})),layout:data.layout,label:String(data.label||'').trim(),
      quote,subtotal,adjustment:round(subtotal-quote),taxRate:num(data.taxRate),tax,advance,total,
-     business:{business:'Get It Rendered',...d.settings},customer:{...c}};
+     business:Object.fromEntries(businessFields.map(([key])=>[key,d.settings[key]??(key==='business'?'Get It Rendered':'')])),customer:{...c}};
     d.invoices.push(invoice);
     live.forEach(r=>r.onInvoice=true);
    },'Invoice created.');
@@ -159,18 +202,26 @@ function invoiceEditor(g){
  summary();
 }
 function showInvoice(i){
- const issuer=i.business||{business:'Get It Rendered'}, c=i.customer||state.clients.find(x=>x.id===i.client)||{name:i.sourceClient};
+ const issuer=i.business||{business:state.settings.business||'Get It Rendered'}, c=i.customer||state.clients.find(x=>x.id===i.client)||{name:i.sourceClient};
  const info=(data,keys)=>keys.filter(([k])=>data[k]).map(([k,label])=>(label?label+' ':'')+data[k]).join('\n');
- const billing=i.historical?'<div class="dialog-note">Imported invoice ledger entry. The workbook contains totals and status for this invoice.</div>':
-  i.layout==='Lump sum'?table(['Description','Amount'],[[esc(i.label),money(i.subtotal)]]):
-  table(['Description','Quantity','Rate','Amount'],i.lines.map(l=>[esc(l.service),esc(l.qty),money(l.rate),money(l.amount)]));
+ const lines=Array.isArray(i.lines)?i.lines:[];
+ const billing=i.layout==='Lump sum'?table(['Description','Amount'],[[esc(i.label),money(i.subtotal)]]):lines.length?
+  table(['Description','Qty','Unit price','Amount'],lines.map(l=>[esc(l.service),esc(l.qty),money(l.rate),money(l.amount)])):
+  table(['Description','Amount'],[['Recorded invoice subtotal',money(i.subtotal)]]);
+ const source=i.historical?(lines.length?'Line items reconstructed from the original worksheet export.':
+  'The export records '+esc(i.rowCount)+' billed '+(Number(i.rowCount)===1?'row':'rows')+'. The individual services could not be matched uniquely.'):'';
+ const lineTotal=i.quote??(lines.length&&i.historical?sum(lines,l=>l.amount):i.subtotal);
+ const adjustment=i.adjustment??(i.historical?round(num(i.subtotal)-num(lineTotal)):0);
  const line=(label,value)=>'<div><span>'+label+'</span><strong>'+money(value)+'</strong></div>';
  const bank=info(issuer,[['bank','Bank'],['beneficiary','Account holder'],['account','Account'],['ifsc','IFSC'],['upi','UPI']]);
- modal(i.number,'<article class="invoice-sheet"><div class="spread"><div class="invoice-logo">'+esc(issuer.business||'Get It Rendered')+'</div>'+chip(i.status)+'</div>'+
-  '<h1>Invoice</h1><p>'+esc(i.number)+' · '+esc(fmtDate(i.date))+'</p><div class="document-meta"><div><strong>From</strong><p>'+esc(info(issuer,[['business',''],['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div>'+
+ modal(i.number,'<article class="invoice-sheet"><div class="invoice-masthead"><div class="invoice-logo">'+
+  (invoiceBrandPreview(state.settings.invoiceLogo||issuer.invoiceLogo)||esc(issuer.business||'Get It Rendered'))+'</div><div class="invoice-reference"><h1>Invoice</h1><strong>'+esc(i.number)+'</strong>'+chip(i.status)+'</div></div>'+
+  '<p class="invoice-dates">Issued '+esc(fmtDate(i.date))+(i.paidDate&&i.paidDate!=='—'?' · Paid '+esc(fmtDate(i.paidDate)):'')+
+  '</p><div class="document-meta"><div><strong>From</strong><p>'+esc(info(issuer,[['business',''],['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div>'+
   '<div><strong>Bill to</strong><p>'+esc(c.invoiceName||c.name||'')+'\n'+esc(info(c,[['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div></div>'+
-  billing+'<div class="invoice-totals">'+(i.layout==='Lump sum'?'':line('Subtotal',i.quote??i.subtotal))+
-  (i.layout==='Lump sum'?'':i.adjustment?line('Project deal adjustment',i.adjustment):i.discount?line('Discount',-i.discount):'')+(i.tax?line('Tax ('+esc(i.taxRate)+'%)',i.tax):'')+
+  billing+(source?'<p class="invoice-source">'+source+'</p>':'')+'<div class="invoice-totals">'+(i.layout==='Lump sum'?'':line('Subtotal',lineTotal))+
+  (i.layout!=='Lump sum'&&adjustment?line('Project deal adjustment',adjustment):'')+(i.discount?line('Discount',-i.discount):'')+
+  (i.tax?line('Tax ('+esc(i.taxRate)+'%)',i.tax):'')+
   (i.advance?line('Advance received',-i.advance):'')+line(i.status==='Paid'?'Invoice amount':'Amount due',i.total)+'</div>'+
   (bank?'<div class="invoice-bank"><strong>Payment details</strong><br>'+esc(bank)+'</div>':'')+
   (issuer.invoiceNotes?'<p class="invoice-bank">'+esc(issuer.invoiceNotes)+'</p>':'')+'</article>',null,'',true);

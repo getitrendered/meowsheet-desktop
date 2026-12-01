@@ -187,3 +187,14 @@ dialog::backdrop{background:#10251a59;backdrop-filter:none}
 .startup-switch{display:flex;align-items:center;gap:7px;font-weight:650;margin-bottom:5px}
 @media(max-width:1120px){.cat-ping-button{font-size:11px;padding:5px}.header-controls{gap:4px}}
 @media(max-width:850px){.nav svg{display:none}.cat-ping-button{max-width:96px;white-space:normal;line-height:1.05}}
+html,body,body *{scrollbar-width:none!important;scrollbar-gutter:auto!important}
+html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{display:none}
+.invoice-logo-settings{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin:12px 0}
+.invoice-company-logo{width:auto;height:auto;max-width:220px;max-height:82px;object-fit:contain;object-position:left center}
+.invoice-logo-settings .invoice-company-logo{max-width:110px;max-height:48px}
+.invoice-sheet{color:#20352d}.invoice-masthead{display:flex;justify-content:space-between;align-items:center;gap:18px;border-bottom:2px solid #16804d;padding-bottom:15px}
+.invoice-reference{text-align:right;display:grid;justify-items:end;gap:3px}.invoice-logo{color:#284d3d}.invoice-dates{margin-top:8px;color:#527063}
+.invoice-sheet .document-meta{padding:11px 13px;background:#f4f8f5;border-radius:8px}
+.invoice-sheet .data-table th{background:#eaf4ed;color:#315a43}.invoice-sheet .data-table td:not(:first-child),.invoice-sheet .data-table th:not(:first-child){text-align:right}
+.invoice-source{font-size:11px;color:#576b61;margin-top:8px}
+@media print{.invoice-sheet{print-color-adjust:exact}.invoice-masthead,.document-meta,.invoice-totals,.invoice-bank{break-inside:avoid}}

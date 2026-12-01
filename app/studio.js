@@ -150,6 +150,7 @@ function rememberView(){
 function go(next,remember=true){
  if(remember&&page===next)return;
  if(remember)rememberView();
+ if(next!==page){selected.clear();lastSelected='';}
  page=next;window.scrollTo(0,0);render();
 }
 function goBack(){
@@ -177,14 +178,22 @@ function worksheet(){
  '<div class="grid-scroll"><table class="data-table worksheet"><colgroup><col style="width:37px"><col style="width:50px"><col style="width:105px"><col><col style="width:54px"><col style="width:76px"><col style="width:81px"><col style="width:102px"><col style="width:77px"><col style="width:115px"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select visible rows"></th><th>SR</th><th>Date</th><th>Service provided</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th><th>Status</th><th class="num">Advance</th><th>Remarks</th></tr></thead><tbody id="worksheet-rows"></tbody></table></div>'+
  '<div class="clients-bar"><strong>CLIENTS</strong><div class="tabs">'+state.clients.map(c=>'<button type="button" data-action="switch" data-id="'+esc(c.id)+'" class="tab'+(c.id===clientId?' current':'')+'">'+esc(c.name)+'</button>').join('')+'</div><button type="button" class="button icon" data-action="new-client" aria-label="New client" title="New client">'+icon('plus')+'</button></div><div class="table-foot" id="worksheet-foot"></div></section>';
 }
+function paintSelection(){
+ const rows=$$('[data-row]',view), count=rows.filter(row=>selected.has(row.dataset.row)).length;
+ $('#worksheet-foot').textContent=(count?count+' selected · Press Delete to remove rows · ':'')+rows.length+' rows shown · Click a cell to edit · Right-click a row for more actions';
+ for(const control of $$('[data-action="group"],[data-action="add-group"],[data-action="row-actions"],#bulk-status',view))control.disabled=!selected.size;
+ const checkbox=$('#select-all');
+ checkbox.checked=!!rows.length&&count===rows.length;checkbox.indeterminate=count>0&&count<rows.length;
+ for(const row of rows){
+  const checked=selected.has(row.dataset.row);
+  row.classList.toggle('selected',checked);
+  $('[data-select]',row).checked=checked;
+ }
+}
 function paintWorksheet(){
  const target=$('#worksheet-rows');
  if(!target)return;
- const rows=filteredRows(), seen=new Set(), selection=rows.filter(r=>selected.has(r.id)).length;
- $('#worksheet-foot').textContent=(selection?selection+' selected · Press Delete to remove rows · ':'')+rows.length+' rows shown · Click a cell to edit · Right-click a row for more actions';
- for(const control of $$('[data-action="group"],[data-action="add-group"],[data-action="row-actions"],#bulk-status',view))control.disabled=!selected.size;
- const checkbox=$('#select-all');
- checkbox.checked=!!rows.length&&selection===rows.length;checkbox.indeterminate=selection>0&&selection<rows.length;
+ const rows=filteredRows(), seen=new Set();
  const groups=new Map(state.groups.map(g=>[g.id,g]));
  const buckets=new Map();
  for(const row of rows) if(row.group){
@@ -206,6 +215,7 @@ function paintWorksheet(){
    button('Add rows','group-add-rows','tinted','plus',g.id)+button('Rename','rename-group','','',g.id)+button('Ungroup','ungroup','','',g.id)+'</div></div></td></tr>'+
    (closed?'':members.map(rowHtml).join(''));
  }).join('')+(draftsVisible()?draftRows(0,drafts):rows.length?'':'<tr><td colspan="10">'+empty('No work items match this view.')+'</td></tr>');
+ paintSelection();
 }
 function draftsVisible(){return !!(clientId&&!filter&&!query.trim());}
 function worksheetNumber(value){
