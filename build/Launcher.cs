@@ -38,6 +38,12 @@ internal static class Launcher
             catch (AbandonedMutexException) { ownsWindow = true; }
             if (!ownsWindow)
             {
+                if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app", "supabase.json")) && !RestoreExistingWindow())
+                {
+                    MessageBox.Show("Another MeowSheet copy is already running. Choose Quit MeowSheet from its Windows tray menu, then open this configured copy again.",
+                        "Open configured MeowSheet", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
                 EventWaitHandle activation;
                 if (EventWaitHandle.TryOpenExisting(workspace + "-ShowWindow", out activation))
                 {
@@ -70,10 +76,10 @@ internal static class Launcher
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
 
-    private static void RestoreExistingWindow()
+    private static bool RestoreExistingWindow()
     {
         // This also restores the previous launcher, which does not listen for the activation event.
-        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return;
+        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return true;
         IntPtr match = IntPtr.Zero;
         EnumWindows((window, ignored) =>
         {
@@ -97,9 +103,10 @@ internal static class Launcher
             catch (System.ComponentModel.Win32Exception) { }
             return true;
         }, IntPtr.Zero);
-        if (match == IntPtr.Zero) return;
+        if (match == IntPtr.Zero) return false;
         ShowWindowAsync(match, IsIconic(match) ? 9 : 5);
         SetForegroundWindow(match);
+        return true;
     }
 
     private static string WorkspaceMutex()

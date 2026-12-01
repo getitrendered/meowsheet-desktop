@@ -14,7 +14,6 @@ const packaged = process.env.MEOWSHEET_PACKAGE_APP || __dirname;
 const arrays = ['clients','items','groups','receipts','invoices','notices','diagnostics','equipment','bookings'];
 const emptyWorkspace = {schema:1,settings:{}, ...Object.fromEntries(arrays.map(key=>[key,[]]))};
 const seed = path.join(packaged,'studio.seed.json');
-const config = path.join(packaged,'supabase.json');
 const logo = path.join(packaged,'logo.png');
 const originalWorkbook=fs.existsSync(seed)?fs.readFileSync(seed,'utf8'):null;
 fs.mkdirSync(directory, {recursive:true});
@@ -80,7 +79,14 @@ function addRecoveredInvoices(state){
   }
   return state;
 }
+const packagedConfig = path.join(packaged,'supabase.json');
+const savedConfig = path.join(directory,'supabase.json');
+const config = fs.existsSync(packagedConfig)?packagedConfig:savedConfig;
 const source = fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8')):null;
+if(source&&config===packagedConfig){
+  try{fs.copyFileSync(packagedConfig,savedConfig,fs.constants.COPYFILE_EXCL);}
+  catch(error){if(error.code!=='EEXIST')console.error('Could not save Supabase configuration for this Windows profile.');}
+}
 const stickerDirectory=path.join(packaged,'stickers');
 const stickerManifest=path.join(stickerDirectory,'library.json');
 const reactionLibrary=fs.existsSync(stickerManifest)?JSON.parse(fs.readFileSync(stickerManifest,'utf8')):{families:{},stickers:[]};

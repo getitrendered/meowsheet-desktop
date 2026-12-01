@@ -37,7 +37,7 @@ window.desktopStartupChanged=enabled=>{
 let reactionLibrary, reactionTimer, reactionBusy=false, chosenReaction='', reactionFamily='';
 async function teamDialog(){
  const team=await api('/api/team');
- if(!team.configured){modal('Pair MeowSheet PCs','<p>Open the configured Windows package to connect to Supabase.</p>');return;}
+ if(!team.configured){modal('Pair MeowSheet PCs','<p>This running copy has no Supabase configuration. Right-click MeowSheet in the Windows system tray and choose <strong>Quit MeowSheet</strong>, then open <strong>MeowSheet.exe</strong> from the extracted partner folder.</p>');return;}
  const share=team.code?button('Copy code','copy-pair','primary'):button('Generate code','generate-pair','primary');
  const join=team.shared?'':fields(input('Workspace code','pairing','',{...full,hint:'Paste the code your teammate shared'}))+
   '<div class="actions">'+button('Join workspace','use-pair','tinted')+'</div>';
