@@ -4,7 +4,7 @@ A separate Windows desktop worksheet for client work, projects, revenue, rentals
 
 ## Open and update
 
-Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.0/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher opens a dedicated Microsoft Edge app window and uses a SQLite database under the current Windows profile.
+Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.2/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 MeowSheet checks GitHub on startup and shows release notes in the app when it finds an update. You can also open **Settings → Desktop updates → Check for updates**. Select **Update** to download, then **Sync and restart** to finish saving the local workspace and reopen MeowSheet. The launcher and local database stay in place across app-version updates.
 
@@ -14,7 +14,7 @@ MeowSheet checks GitHub on startup and shows release notes in the app when it fi
 2. Push the commit, then push a matching annotated tag. Use `git tag -a --cleanup=verbatim v1.0.2 -F notes.md` to keep the release-note headings on GitHub and in the app.
 3. GitHub Actions publishes the app update. Windows clients can then install it from Settings.
 
-The Windows bootstrap is required for first-time setup. Updates to the app files are published separately from the bootstrap executable.
+The Windows bootstrap is required for first-time setup and the change from the original Edge app window to the native title bar. Regular app updates are published separately from the bootstrap executable.
 
 ## Data
 

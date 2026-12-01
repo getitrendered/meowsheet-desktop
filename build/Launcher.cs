@@ -1,14 +1,16 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("MeowSheet Studio")]
 [assembly: AssemblyProduct("MeowSheet Studio")]
@@ -21,6 +23,8 @@ internal static class Launcher
     [STAThread]
     private static void Main()
     {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
         using (var windowLock = new Mutex(false, @"Local\MeowSheetStudioDesktop"))
         {
             if (!windowLock.WaitOne(0))
@@ -42,12 +46,6 @@ internal static class Launcher
         if (!File.Exists(program) || !File.Exists(script))
             throw new InvalidOperationException("Extract the full MeowSheet ZIP before starting the app.");
 
-        var edge = new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-                           Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                           Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) }
-            .Select(p => Path.Combine(p, @"Microsoft\Edge\Application\msedge.exe")).FirstOrDefault(File.Exists);
-        if (edge == null) throw new InvalidOperationException("Microsoft Edge is required for the MeowSheet desktop window.");
-
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -60,7 +58,7 @@ internal static class Launcher
         if (String.IsNullOrEmpty(appData))
             appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MeowSheet");
         Directory.CreateDirectory(appData);
-        var profile = Path.Combine(appData, "DesktopProfile");
+        var profile = Path.Combine(appData, "WebViewProfile");
         var bridgeInfo = new ProcessStartInfo(program, Quote(script) + " " + port + " " + key) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Path.Combine(root, "app")
@@ -77,32 +75,109 @@ internal static class Launcher
                     var detail = errors.IsCompleted ? errors.Result.Trim() : "";
                     throw new InvalidOperationException("MeowSheet could not open its database." + (detail.Length > 0 ? Environment.NewLine + detail : ""));
                 }
-                var url = "http://127.0.0.1:" + port + "/?launch=" + key;
-                var browser = new ProcessStartInfo(edge,
-                    "--user-data-dir=" + Quote(profile) + " --no-first-run --no-default-browser-check --disable-background-mode --window-size=1480,950 --app=" + Quote(url)) {
-                    UseShellExecute = false
-                };
-                using (var desktop = Process.Start(browser))
+                var origin = new Uri("http://127.0.0.1:" + port);
+                bool restart = false;
+                using (var desktop = new DesktopWindow(origin, key, profile))
                 {
-                    var closed = Task.Run(() => desktop.WaitForExit());
-                    var command = bridge.StandardOutput.ReadLineAsync();
-                    if (Task.WaitAny(closed, command) != 1 || command.Result != "RESTART") {
-                        desktop.WaitForExit();
-                        return false;
-                    }
-                    if (!desktop.HasExited)
+                    desktop.Shown += async (sender, args) =>
                     {
-                        desktop.CloseMainWindow();
-                        if (!desktop.WaitForExit(6000)) desktop.Kill();
-                        desktop.WaitForExit();
-                    }
-                    return true;
+                        if (await bridge.StandardOutput.ReadLineAsync() != "RESTART" || desktop.IsDisposed) return;
+                        restart = true;
+                        desktop.Close();
+                    };
+                    Application.Run(desktop);
                 }
+                return restart;
             }
             finally
             {
                 if (!bridge.HasExited) bridge.Kill();
             }
+        }
+    }
+}
+
+internal sealed class DesktopWindow : Form
+{
+    private readonly WebView2 web = new WebView2();
+    private readonly Uri origin;
+    private readonly string key;
+    private readonly string profile;
+    private FormWindowState previousState;
+    private bool fullScreen;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    internal DesktopWindow(Uri origin, string key, string profile)
+    {
+        this.origin = origin;
+        this.key = key;
+        this.profile = profile;
+        Text = "MeowSheet";
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(1480, 950);
+        MinimumSize = new Size(760, 480);
+        BackColor = Color.FromArgb(248, 251, 248);
+        web.Dock = DockStyle.Fill;
+        web.DefaultBackgroundColor = BackColor;
+        Controls.Add(web);
+        Shown += Open;
+    }
+
+    protected override void OnHandleCreated(EventArgs args)
+    {
+        base.OnHandleCreated(args);
+        int light = 0, background = 0x00f8f3ef, text = 0x00374829;
+        DwmSetWindowAttribute(Handle, 20, ref light, sizeof(int));
+        DwmSetWindowAttribute(Handle, 35, ref background, sizeof(int));
+        DwmSetWindowAttribute(Handle, 36, ref text, sizeof(int));
+    }
+
+    private async void Open(object sender, EventArgs args)
+    {
+        try
+        {
+            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profile);
+            if (IsDisposed) return;
+            await web.EnsureCoreWebView2Async(environment);
+            if (IsDisposed) return;
+            var core = web.CoreWebView2;
+            core.Settings.IsStatusBarEnabled = false;
+            core.NavigationStarting += (view, navigation) =>
+            {
+                Uri target;
+                if (!Uri.TryCreate(navigation.Uri, UriKind.Absolute, out target) ||
+                    target.GetLeftPart(UriPartial.Authority) != origin.GetLeftPart(UriPartial.Authority))
+                    navigation.Cancel = true;
+            };
+            core.NewWindowRequested += (view, request) => request.Handled = true;
+            core.ContainsFullScreenElementChanged += (view, change) => SetFullScreen(core.ContainsFullScreenElement);
+            core.Navigate(new Uri(origin, "/?launch=" + key).AbsoluteUri);
+        }
+        catch (Exception error)
+        {
+            if (IsDisposed) return;
+            MessageBox.Show(this, error.Message, "Could not open MeowSheet", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
+        }
+    }
+
+    private void SetFullScreen(bool enabled)
+    {
+        if (enabled == fullScreen) return;
+        fullScreen = enabled;
+        if (enabled)
+        {
+            previousState = WindowState;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = previousState;
         }
     }
 }

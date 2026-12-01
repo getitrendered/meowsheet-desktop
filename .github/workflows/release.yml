@@ -24,12 +24,16 @@ jobs:
           node --test build/update.test.cjs
           if ($LASTEXITCODE) { throw 'Updater test failed' }
           node build/release.cjs
-      - name: Build first Windows bootstrap
-        if: github.ref_name == 'v1.0.0'
+      - name: Build the native Windows launcher
+        if: github.ref_name == 'v1.0.2'
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://raw.githubusercontent.com/nodejs/node/v24.16.0/LICENSE' -OutFile 'release/Node-LICENSE.txt'
-          ./build/bootstrap.ps1 -NodePath (Get-Command node.exe).Source -NodeLicensePath 'release/Node-LICENSE.txt'
+          $sdkVersion = '1.0.3537.50'
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$sdkVersion/microsoft.web.webview2.$sdkVersion.nupkg" -OutFile 'release/webview2.zip'
+          if ((Get-FileHash 'release/webview2.zip').Hash -ne '5EA526BBD728ADDA0DA4D31219267E96460494A427E4894C4E09D9F320F4B9AA') { throw 'WebView2 SDK checksum did not match' }
+          Expand-Archive 'release/webview2.zip' 'release/webview2'
+          ./build/bootstrap.ps1 -NodePath (Get-Command node.exe).Source -NodeLicensePath 'release/Node-LICENSE.txt' -WebViewSdkPath 'release/webview2'
       - name: Publish tagged release
         shell: pwsh
         env:

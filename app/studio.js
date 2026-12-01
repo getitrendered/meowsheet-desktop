@@ -15,7 +15,7 @@ const paths={
  people:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 10v-2a4 4 0 0 0-3-4m-1-11a4 4 0 0 1 0 7',
  settings:'M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
  plus:'M12 5v14M5 12h14', spark:'m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
- search:'M20 20l-5-5m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z', chevron:'m9 5 7 7-7 7',
+ search:'M20 20l-5-5m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z', chevron:'m9 5 7 7-7 7', back:'m14 6-6 6 6 6',
  down:'m6 9 6 6 6-6', up:'m6 15 6-6 6 6', close:'m6 6 12 12M18 6 6 18',
  expand:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5', refresh:'M20 7v5h-5M4 17v-5h5m10-1a7 7 0 0 0-12-5L4 9m1 4a7 7 0 0 0 12 5l3-3',
  cash:'M3 6h18v12H3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
@@ -55,9 +55,10 @@ let state, revision=0, mode='local', page='Worksheet', clientId='', filter='', q
 let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Set(), lastSelected='';
 let saving=false, reachable=true, toastTimer, pendingRemote=false, lastRefresh=null;
 let drafts=24;
+const viewHistory=[];
 const navigation=[['Worksheet','grid'],['Notice Board','pin'],['Groups','layers'],['Revenue','bars'],
  ['Rentals','box'],['Invoices','file'],['Client Details','people'],['Settings','settings']];
-$('#brand-icon').innerHTML=icon('cat');
+$('#back-nav').insertAdjacentHTML('afterbegin',icon('back'));
 $('#full-window').innerHTML=icon('expand');
 function notify(message){
  const t=$('#toast');t.textContent=message;t.classList.add('visible');clearTimeout(toastTimer);
@@ -117,6 +118,7 @@ function render(keep=false){
  const oldGridLeft=keep?$('.grid-scroll',view)?.scrollLeft ?? 0:0;
  const oldLeft=keep?$('.tabs',view)?.scrollLeft ?? 0:0;
  $('#navigation').innerHTML=navigation.map(([name,key])=>nav(name,key)).join('');
+ $('#back-nav').disabled=!viewHistory.length;
  document.body.classList.toggle('worksheet-open',page==='Worksheet');
  if(!state)return;
  view.innerHTML=({Worksheet:worksheet,'Notice Board':noticeBoard,Groups:groupPage,Revenue:revenue,Rentals:rentals,Invoices:invoices,'Client Details':clients,Settings:settings})[page]();
@@ -136,8 +138,25 @@ function nav(name,key){
  return '<button type="button" class="nav'+(page===name?' active':'')+'" data-page="'+name+'"'+(page===name?' aria-current="page"':'')+'>'+
   icon(key)+name+(overdue?'<span class="nav-alert" aria-hidden="true" title="'+overdue+' overdue">'+overdue+'</span>':'')+'</button>';
 }
-function go(next){
+function rememberView(){
+ const grid=$('.grid-scroll',view);
+ viewHistory.push({page,clientId,query,filter,drafts,vertical:grid?.scrollTop??window.scrollY,horizontal:grid?.scrollLeft??0});
+ if(viewHistory.length>50)viewHistory.shift();
+}
+function go(next,remember=true){
+ if(remember&&page===next)return;
+ if(remember)rememberView();
  page=next;window.scrollTo(0,0);render();
+}
+function goBack(){
+ const entry=viewHistory.pop();
+ if(!entry)return;
+ ({page,clientId,query,filter,drafts}=entry);
+ selected.clear();lastSelected='';
+ render();
+ const grid=$('.grid-scroll',view);
+ if(grid)grid.scrollTo(entry.horizontal,entry.vertical);
+ else window.scrollTo(0,entry.vertical);
 }
 const clientRows=()=>state.items.filter(r=>r.client===clientId);
 function filteredRows(){

@@ -2,7 +2,6 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFile } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const updates = require('./update.cjs');
 const version = require('./version.json').version;
@@ -127,39 +126,4 @@ const server=http.createServer(async (req,res)=>{
     else res.end();
   }
 });
-function applyDesktopCaption(){
-  if(process.platform!=='win32'||!process.env.MEOWSHEET_PACKAGE_APP)return;
-  const script=`
-    $owner = Get-Process -Id ${process.ppid} -ErrorAction SilentlyContinue
-    if ($owner.ProcessName -ne 'MeowSheet') { exit }
-    $filter = "ParentProcessId=${process.ppid} AND Name='msedge.exe'"
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class MeowSheetCaption {
-  [DllImport("dwmapi.dll")]
-  public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
-}
-'@
-    for ($i=0; $i -lt 26; $i++) {
-      $candidate = Get-CimInstance Win32_Process -Filter $filter -ErrorAction SilentlyContinue | Select-Object -First 1
-      if ($candidate) {
-        $edge = Get-Process -Id $candidate.ProcessId -ErrorAction SilentlyContinue
-        if ($edge.MainWindowHandle) {
-          $light=0; $background=0x00f8fbf8; $text=0x00374829
-          [void][MeowSheetCaption]::DwmSetWindowAttribute($edge.MainWindowHandle,20,[ref]$light,4)
-          [void][MeowSheetCaption]::DwmSetWindowAttribute($edge.MainWindowHandle,35,[ref]$background,4)
-          [void][MeowSheetCaption]::DwmSetWindowAttribute($edge.MainWindowHandle,36,[ref]$text,4)
-          break
-        }
-      }
-      Start-Sleep -Milliseconds 250
-    }`;
-  const systemPowerShell=path.join(process.env.SystemRoot || 'C:/Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
-  execFile(systemPowerShell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-    {windowsHide:true,timeout:12000},()=>{});
-}
-server.listen(port,'127.0.0.1',()=>{
-  console.log('READY');
-  applyDesktopCaption();
-});
+server.listen(port,'127.0.0.1',()=>console.log('READY'));

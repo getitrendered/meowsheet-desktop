@@ -17,8 +17,6 @@ dialog{border:1px solid #e6e0f3;border-radius:17px;padding:0;width:min(580px,cal
 .inline-cell{border-color:#a390f4;background:#fff;outline:1px solid #a390f4}
 .shell{min-height:100vh}
 .topbar{height:52px;background:#fff;border-bottom:1px solid #dedbe9;display:flex;align-items:stretch;gap:15px;padding:0 15px;position:sticky;top:0;z-index:3}
-.brand{display:flex;align-items:center;gap:8px;flex:none;color:#242139;white-space:nowrap}.brand strong{font-weight:750;font-size:18px;letter-spacing:-.6px}.brand strong span{color:#6449dc}
-.logo{width:29px;height:29px;border-radius:8px;background:linear-gradient(145deg,#8069f2,#5940d3);display:grid;place-items:center;color:white;box-shadow:0 2px 6px #39268a40}.logo svg{width:19px;height:19px}
 #navigation{display:flex;align-items:stretch;gap:1px;flex:1;overflow:auto;scrollbar-width:none}
 .nav{border:0;border-bottom:2px solid transparent;background:none;color:#5c586d;display:flex;align-items:center;gap:6px;padding:0 11px;font-size:12px;font-weight:650}.nav svg{width:15px;height:15px}.nav:hover{background:#f8f6ff;color:#483495}.nav.active{border-bottom-color:#6950e1;background:#f4f0ff;color:#503abd}
 .sync{align-self:center;flex:none;white-space:nowrap}.worksheet-open{overflow:hidden}
@@ -39,7 +37,7 @@ dialog{border:1px solid #e6e0f3;border-radius:17px;padding:0;width:min(580px,cal
 .tabs{position:relative;padding-bottom:2px}.tab{padding:5px 11px;border-radius:6px;height:28px;background:#fff}.tab.current{background:#eee9ff;border-color:#d8cdfa;box-shadow:inset 0 -2px #7257e5}
 .table-foot{background:#fbfafe;border-top:1px solid #eeebf5;padding:4px 12px;font-size:10.5px}
 @media(max-width:1130px){.topbar{gap:8px;padding:0 10px}.nav{padding:0 7px}.nav svg{display:none}}
-@media(max-width:800px){.brand strong{display:none}.sync{font-size:10px}.workbook-bar{padding:6px 9px}.workbook .toolbar{gap:5px;padding:5px 9px}}
+@media(max-width:800px){.sync{font-size:10px}.workbook-bar{padding:6px 9px}.workbook .toolbar{gap:5px;padding:5px 9px}}
 
 /* Project and deal cards */
 .groups-page{color:#172b24}
@@ -87,8 +85,8 @@ dialog{border:1px solid #e6e0f3;border-radius:17px;padding:0;width:min(580px,cal
 :root{--ink:#20352d;--muted:#60736a;--line:#dde7de;--brand:#13804f;--soft:#eaf6ee;--white:#fff;color:var(--ink);background:#f6f9f6;scrollbar-width:thin;scrollbar-color:#c8d7cb transparent}
 body{background:#f6f9f6}
 .topbar{height:59px;display:grid;grid-template-columns:minmax(132px,1fr) minmax(0,auto) minmax(132px,1fr);align-items:center;gap:12px;padding:0 14px;background:#fdfefd;border-color:#dbe5dc}
-.brand{justify-self:start;color:#203a2c}.brand strong span{color:#17905b}
-.logo{background:linear-gradient(145deg,#25a577,#137b51);box-shadow:0 2px 5px #13482a26}
+.topbar .back-nav{justify-self:start;gap:4px;border-radius:18px;color:#285440;background:#f8fbf8;padding:6px 11px}
+.topbar .back-nav svg{width:13px;height:13px}
 #navigation{border:1px solid #dbe5dd;border-radius:11px;overflow:auto;min-width:0;background:#fbfdfb}
 .nav{justify-content:center;padding:0 13px;height:39px;border-right:1px solid #e1ebe2;color:#3e5648}.nav:last-child{border-right:0}
 .nav svg{color:#518167}.nav:hover{background:#edf8ef;color:#1f5e42}

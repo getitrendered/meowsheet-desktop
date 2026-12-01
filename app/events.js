@@ -11,7 +11,8 @@ function exportRows(){
 }
 function switchClient(cid){
  if(!state.clients.some(c=>c.id===cid))return;
- clientId=cid;query='';filter='';drafts=24;selected.clear();lastSelected='';go('Worksheet');
+ if(page!=='Worksheet'||clientId!==cid)rememberView();
+ clientId=cid;query='';filter='';drafts=24;selected.clear();lastSelected='';go('Worksheet',false);
 }
 function deleteRows(){
  const ids=new Set(selected);
@@ -28,7 +29,7 @@ function deleteRows(){
 }
 function findRecord(s,key){return s.find(r=>r.id===key);}
 const actionHandlers={
- retry:()=>load(true),close:()=>dialog.close(),row:()=>addRow(),cell:(_,b)=>editCell(b),
+ retry:()=>load(true),close:()=>dialog.close(),back:goBack,row:()=>addRow(),cell:(_,b)=>editCell(b),
  multiple:()=>clientId?addMultiple():editClient(),smart:smartUpdate,group:()=>groupEditor(false),'add-group':()=>groupEditor(true),
  'row-actions':rowActions,'delete-rows':deleteRows,above:key=>addRow('above',key),below:key=>addRow('below',key),
  'move-up':key=>moveRow(key,-1),'move-down':key=>moveRow(key,1),export:exportRows,
