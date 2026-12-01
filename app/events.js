@@ -229,7 +229,8 @@ const actionHandlers={
  'send-cat':sendCat,
  'dismiss-reaction':()=>$('#reaction-banner').classList.remove('visible'),
  backup:()=>exportFile('MeowSheet-'+today()+'.json',JSON.stringify(state,null,2),'application/json'),
- 'view-backups':showBackups,'restore-backup':restoreBackup
+ 'view-backups':showBackups,'restore-backup':restoreBackup,
+ 'add-bank':()=>editBankAccount(), 'edit-bank':editBankAccount, 'activate-bank':setActiveBank
 };
 document.addEventListener('click',async e=>{
  const nav=e.target.closest('[data-page]');

@@ -1,9 +1,60 @@
 const businessFields=[
  ['business','Business name'],['address','Business address','textarea'],['email','Email','email'],['phone','Phone'],
  ['pan','PAN'],['gstin','GSTIN'],['taxRate','Default tax rate (%)','number'],['prefix','Invoice prefix'],
- ['bank','Bank name'],['beneficiary','Account holder'],['account','Account number'],['ifsc','IFSC'],['upi','UPI ID'],
  ['invoiceNotes','Additional invoice details','textarea']
 ];
+const bankFields=[['bank','Bank name'],['beneficiary','Account holder'],['account','Account number'],['ifsc','IFSC'],['upi','UPI ID']];
+function bankAccounts(settings){
+ if(Array.isArray(settings.bankAccounts))return settings.bankAccounts;
+ const details=Object.fromEntries(bankFields.map(([key])=>[key,String(settings[key]??'').trim()]));
+ return Object.values(details).some(Boolean)?[{id:'legacy',label:details.bank||'Existing account',...details}]:[];
+}
+function activeBankAccount(settings,accounts=bankAccounts(settings)){
+ return accounts.find(account=>account.id===settings.activeBankAccountId)||accounts[0];
+}
+function bankAccountsPanel(settings){
+ const accounts=bankAccounts(settings), active=activeBankAccount(settings,accounts);
+ return panel('Bank accounts for client payments','<div class="settings-pad bank-accounts"><p class="muted">The active account is printed on new invoices.</p>'+
+  (accounts.length?accounts.map(account=>{
+   const isActive=active?.id===account.id;
+   return '<article class="bank-account-card'+(isActive?' active':'')+'"><div class="bank-account-header"><div class="bank-account-title"><h3>'+
+    esc(account.label)+'</h3>'+(account.bank&&account.bank!==account.label?'<span class="muted">'+esc(account.bank)+'</span>':'')+
+    (isActive?'<span class="chip paid">'+icon('check')+' Active on invoices</span>':'')+'</div><div class="actions">'+
+    (isActive?'':button('Set active','activate-bank','tinted','',account.id))+button('Edit','edit-bank','','',account.id)+'</div></div>'+
+    '<dl>'+bankFields.filter(([key])=>key!=='bank'&&account[key]).map(([key,label])=>
+     '<div><dt>'+label+'</dt><dd>'+esc(account[key])+'</dd></div>').join('')+'</dl></article>';
+  }).join(''):empty('No bank accounts added yet.'))+'</div>',button('Add account','add-bank','primary','plus'));
+}
+function editBankAccount(id){
+ if(businessDirty){notify('Save business settings before editing bank accounts.');return;}
+ const existing=bankAccounts(state.settings).find(account=>account.id===id);
+ if(id&&!existing)return;
+ modal(existing?'Edit bank account':'Add bank account',
+  fields(input('Account nickname','label',existing?.label||'',{...req,full:true}),
+   ...bankFields.map(([key,label])=>input(label,key,existing?.[key]||''))),async data=>{
+  const values=Object.fromEntries(Object.entries(data).map(([key,value])=>[key,value.trim()]));
+  if(!values.label)throw new Error('Enter an account nickname.');
+  if(!values.upi&&!(values.beneficiary&&values.account&&values.ifsc))
+   throw new Error('Enter a UPI ID or complete the account holder, account number and IFSC.');
+  values.ifsc=values.ifsc.toUpperCase();
+  await change(d=>{
+   const settings=d.settings, accounts=bankAccounts(settings);
+   const current=activeBankAccount(settings,accounts);
+   const entry={id:existing?.id||crypto.randomUUID(),...values};
+   settings.bankAccounts=existing?accounts.map(account=>account.id===existing.id?entry:account):[...accounts,entry];
+   settings.activeBankAccountId=current?.id||entry.id;
+  },'Bank account saved.');
+ },'Save account');
+}
+async function setActiveBank(id){
+ if(businessDirty){notify('Save business settings before switching bank accounts.');return;}
+ await change(d=>{
+  const accounts=bankAccounts(d.settings);
+  if(!accounts.some(account=>account.id===id))throw new Error('This bank account is unavailable.');
+  d.settings.bankAccounts=accounts;
+  d.settings.activeBankAccountId=id;
+ },'Active invoice account updated.');
+}
 function settings(){
  const details=state.settings;
  return heading('Settings','Set up your invoice identity, payment details and data sources.')+
@@ -13,6 +64,7 @@ function settings(){
  (details.invoiceLogo?'<label><input type="checkbox" name="removeInvoiceLogo"> Remove logo</label>':'')+'</div>'+
  input('Windows notifications for reminders and updates','desktopAlerts',details.desktopAlerts!==false,{type:'checkbox'})+
  '<div class="actions" style="margin-top:14px"><button class="button primary" type="submit">Save settings</button></div></form></div>')+
+ bankAccountsPanel(details)+
  panel('Desktop updates','<div class="settings-pad"><div class="actions">'+button('Check for updates','check-updates','tinted','export')+
  '<span id="desktop-update-status" class="muted" role="status">Get new releases from the MeowSheet Desktop repository.</span></div></div>')+
  panel('Windows startup','<div class="settings-pad">'+
@@ -182,10 +234,12 @@ function invoiceEditor(g){
     const prefix=String(d.settings.prefix||'GIR').trim()||'GIR', yy=data.date.slice(0,4);
     const base=prefix+'-'+yy+'-';
     const sequence=Math.max(0,...d.invoices.map(i=>i.number?.startsWith(base)?num(i.number.slice(base.length)):0))+1;
+    const active=activeBankAccount(d.settings);
+    const payment=active?Object.fromEntries(bankFields.map(([key])=>[key,active[key]||''])):{};
     invoice={id:id(),number:base+String(sequence).padStart(4,'0'),client:c.id,date:data.date,status:'Issued',rowCount:live.length,group:group?.id,
      rowIds:live.map(r=>r.id),lines:live.map(r=>({service:r.service,qty:r.qty,rate:num(r.rate),amount:valueOf(r)})),layout:data.layout,label:String(data.label||'').trim(),
      quote,subtotal,adjustment:round(subtotal-quote),taxRate:num(data.taxRate),tax,advance,total,
-     business:Object.fromEntries(businessFields.map(([key])=>[key,d.settings[key]??(key==='business'?'Get It Rendered':'')])),customer:{...c}};
+     business:Object.fromEntries(businessFields.map(([key])=>[key,d.settings[key]??(key==='business'?'Get It Rendered':'')])),payment,customer:{...c}};
     d.invoices.push(invoice);
     live.forEach(r=>r.onInvoice=true);
    },'Invoice created.');
@@ -213,7 +267,7 @@ function showInvoice(i){
  const lineTotal=i.quote??(lines.length&&i.historical?sum(lines,l=>l.amount):i.subtotal);
  const adjustment=i.adjustment??(i.historical?round(num(i.subtotal)-num(lineTotal)):0);
  const line=(label,value)=>'<div><span>'+label+'</span><strong>'+money(value)+'</strong></div>';
- const bank=info(issuer,[['bank','Bank'],['beneficiary','Account holder'],['account','Account'],['ifsc','IFSC'],['upi','UPI']]);
+ const bank=info(i.payment??issuer,[['bank','Bank'],['beneficiary','Account holder'],['account','Account'],['ifsc','IFSC'],['upi','UPI']]);
  modal(i.number,'<article class="invoice-sheet"><div class="invoice-masthead"><div class="invoice-logo">'+
   (invoiceBrandPreview(state.settings.invoiceLogo||issuer.invoiceLogo)||esc(issuer.business||'Get It Rendered'))+'</div><div class="invoice-reference"><h1>Invoice</h1><strong>'+esc(i.number)+'</strong>'+chip(i.status)+'</div></div>'+
   '<p class="invoice-dates">Issued '+esc(fmtDate(i.date))+(i.paidDate&&i.paidDate!=='—'?' · Paid '+esc(fmtDate(i.paidDate)):'')+

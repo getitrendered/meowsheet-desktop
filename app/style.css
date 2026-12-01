@@ -197,4 +197,14 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
 .invoice-sheet .document-meta{padding:11px 13px;background:#f4f8f5;border-radius:8px}
 .invoice-sheet .data-table th{background:#eaf4ed;color:#315a43}.invoice-sheet .data-table td:not(:first-child),.invoice-sheet .data-table th:not(:first-child){text-align:right}
 .invoice-source{font-size:11px;color:#576b61;margin-top:8px}
+.bank-accounts{display:grid;gap:12px}
+.bank-account-card{border:1px solid var(--line);border-radius:12px;padding:13px 15px;background:#fff}
+.bank-account-card.active{border-color:#479d72;background:#f4faf6}
+.bank-account-header,.bank-account-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.bank-account-header{justify-content:space-between}.bank-account-title h3{font-size:14px}
+.bank-account-title .chip svg{width:12px;height:12px}
+.bank-account-card dl{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.bank-account-card dl:empty{display:none}
+.bank-account-card dl div{display:flex;align-items:baseline;gap:6px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff}
+.bank-account-card dt{color:#577063;font-size:11px;font-weight:650}.bank-account-card dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 @media print{.invoice-sheet{print-color-adjust:exact}.invoice-masthead,.document-meta,.invoice-totals,.invoice-bank{break-inside:avoid}}
