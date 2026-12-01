@@ -30,17 +30,76 @@ internal static class Launcher
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using (var windowLock = new Mutex(false, WorkspaceMutex()))
+        var workspace = WorkspaceMutex();
+        using (var windowLock = new Mutex(false, workspace))
         {
-            if (!windowLock.WaitOne(0))
+            bool ownsWindow;
+            try { ownsWindow = windowLock.WaitOne(0); }
+            catch (AbandonedMutexException) { ownsWindow = true; }
+            if (!ownsWindow)
             {
-                MessageBox.Show("MeowSheet is already running.", "MeowSheet Studio");
+                EventWaitHandle activation;
+                if (EventWaitHandle.TryOpenExisting(workspace + "-ShowWindow", out activation))
+                {
+                    using (activation) activation.Set();
+                }
+                RestoreExistingWindow();
                 return;
             }
-            try { while (RunDesktop()) { } }
+            try
+            {
+                using (var activation = new EventWaitHandle(false, EventResetMode.AutoReset, workspace + "-ShowWindow"))
+                    while (RunDesktop(activation)) { }
+            }
             catch (Exception error) { MessageBox.Show(error.Message, "MeowSheet Studio", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             finally { windowLock.ReleaseMutex(); }
         }
+    }
+
+    private delegate bool WindowVisitor(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    private static void RestoreExistingWindow()
+    {
+        // This also restores the previous launcher, which does not listen for the activation event.
+        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return;
+        IntPtr match = IntPtr.Zero;
+        EnumWindows((window, ignored) =>
+        {
+            var title = new StringBuilder(64);
+            if (GetWindowText(window, title, title.Capacity) == 0 || title.ToString() != "MeowSheet") return true;
+            uint processId;
+            GetWindowThreadProcessId(window, out processId);
+            try
+            {
+                using (var process = Process.GetProcessById((int)processId))
+                {
+                    if (String.Equals(process.MainModule.FileName, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (match != IntPtr.Zero) { match = IntPtr.Zero; return false; }
+                        match = window;
+                    }
+                }
+            }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+            return true;
+        }, IntPtr.Zero);
+        if (match == IntPtr.Zero) return;
+        ShowWindowAsync(match, IsIconic(match) ? 9 : 5);
+        SetForegroundWindow(match);
     }
 
     private static string WorkspaceMutex()
@@ -53,7 +112,7 @@ internal static class Launcher
             return name + "-" + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(path))).Replace("-", "");
     }
 
-    private static bool RunDesktop()
+    private static bool RunDesktop(EventWaitHandle activation)
     {
         var root = AppDomain.CurrentDomain.BaseDirectory;
         var program = Path.Combine(root, "app", "node.exe");
@@ -101,7 +160,17 @@ internal static class Launcher
                         restart = true;
                         desktop.Quit();
                     };
-                    Application.Run(desktop);
+                    RegisteredWaitHandle watch = null;
+                    desktop.Shown += (sender, args) =>
+                    {
+                        watch = ThreadPool.RegisterWaitForSingleObject(activation, (state, timedOut) =>
+                        {
+                            try { desktop.BeginInvoke((Action)desktop.ShowFromTray); }
+                            catch (InvalidOperationException) { }
+                        }, null, Timeout.Infinite, false);
+                    };
+                    try { Application.Run(desktop); }
+                    finally { if (watch != null) watch.Unregister(null); }
                 }
                 return restart;
             }
@@ -177,9 +246,9 @@ internal sealed class DesktopWindow : Form
         notifications.Text = "MeowSheet";
         notifications.Visible = true;
         notifications.BalloonTipClicked += OpenNotification;
-        notifications.DoubleClick += (sender, args) => BringToFrontFromNotification();
+        notifications.DoubleClick += (sender, args) => ShowFromTray();
         var tray = new ContextMenuStrip();
-        tray.Items.Add("Open MeowSheet", null, (sender, args) => BringToFrontFromNotification());
+        tray.Items.Add("Open MeowSheet", null, (sender, args) => ShowFromTray());
         tray.Items.Add("Quit MeowSheet", null, (sender, args) => Quit());
         notifications.ContextMenuStrip = tray;
         StartPosition = FormStartPosition.CenterScreen;
@@ -304,13 +373,14 @@ internal sealed class DesktopWindow : Form
 
     private async void OpenNotification(object sender, EventArgs args)
     {
-        BringToFrontFromNotification();
+        ShowFromTray();
         if (web.CoreWebView2 != null)
             await web.CoreWebView2.ExecuteScriptAsync("window.openDesktopNotification('" + notificationPage + "')");
     }
 
-    private void BringToFrontFromNotification()
+    internal void ShowFromTray()
     {
+        if (quitting || IsDisposed) return;
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();

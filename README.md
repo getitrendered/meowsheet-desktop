@@ -4,7 +4,7 @@ A separate Windows desktop worksheet for client work, projects, revenue, rentals
 
 ## Open and update
 
-Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.5/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.6/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 MeowSheet checks GitHub on startup and shows release notes in the app when it finds an update. You can also open **Settings → Desktop updates → Check for updates**. Select **Update** to download, then **Sync and restart** to finish saving the local workspace and reopen MeowSheet. The launcher and local database stay in place across app-version updates.
 
@@ -16,7 +16,7 @@ MeowSheet checks GitHub on startup and shows release notes in the app when it fi
 
 The Windows bootstrap is required for first-time setup and the change from the original Edge app window to the native title bar. Regular app updates are published separately from the bootstrap executable.
 
-Windows notifications flag reminders within 30 minutes of their deadline, overdue reminders, and new app releases. Closing the window keeps MeowSheet running in the tray. To stop it, use the tray icon’s **Quit MeowSheet** command. Windows startup is enabled on first launch and can be changed in **Settings → Windows startup** or in Windows Startup Apps.
+Windows notifications flag reminders within 30 minutes of their deadline, overdue reminders, and new app releases. Closing the window keeps MeowSheet running in the tray. Reopen it from Start or the tray icon to return to the same worksheet. To stop it, use the tray icon’s **Quit MeowSheet** command. Windows startup is enabled on first launch and can be changed in **Settings → Windows startup** or in Windows Startup Apps.
 
 **Cat Reaction Ping** includes 51 animated stickers. You can preview a reaction in the app or on your Windows desktop. Sending a reaction to another PC requires shared workspace delivery, which is not connected in this release.
 

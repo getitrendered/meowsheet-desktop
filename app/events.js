@@ -16,7 +16,7 @@ function switchClient(cid){
 }
 function deleteRows(){
  const ids=new Set(selected);
- modal('Delete '+ids.size+' work rows?','<p>These rows will be removed from the local worksheet. Existing payment and invoice records are retained.</p>',async()=>{
+ modal('Delete '+ids.size+' work '+(ids.size===1?'row':'rows')+'?','<p>The selected work will be removed from the local worksheet. Existing payment and invoice records are retained.</p>',async()=>{
   await change(d=>{
    for(const r of d.items.filter(r=>ids.has(r.id))){
     const g=d.groups.find(x=>x.id===r.group);
@@ -201,17 +201,32 @@ view.addEventListener('contextmenu',e=>{
 });
 view.addEventListener('input',e=>{
  if(e.target.closest('#business-form'))businessDirty=true;
+ if(e.target.hasAttribute('data-draft-field'))paintDraftTotal(e.target.closest('[data-draft]'));
  if(e.target.id==='worksheet-search'){
   query=e.target.value;selected.clear();lastSelected='';paintWorksheet();
  }
 });
 view.addEventListener('keydown',e=>{
- if(!e.target.hasAttribute('data-draft'))return;
- if(e.key==='Enter'){e.preventDefault();createDraftRow(e.target,true);}
- if(e.key==='Escape'){e.target.value='';e.target.blur();}
+ if(!e.target.hasAttribute('data-draft-field'))return;
+ const draft=e.target.closest('[data-draft]');
+ if(e.key==='Enter'){e.preventDefault();createDraftRow(draft,true);}
+ if(e.key==='Escape'){
+  $$('[data-draft-field]',draft).forEach(field=>field.value='');
+  paintDraftTotal(draft);
+  e.target.blur();
+ }
+});
+document.addEventListener('keydown',e=>{
+ if(e.key!=='Delete'||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||
+    page!=='Worksheet'||dialog.open||!selected.size)return;
+ if(e.target instanceof Element&&e.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]:not([contenteditable="false"])'))return;
+ e.preventDefault();
+ deleteRows();
 });
 view.addEventListener('focusout',e=>{
- if(e.target.hasAttribute('data-draft'))createDraftRow(e.target,false);
+ if(!e.target.hasAttribute('data-draft-field'))return;
+ const draft=e.target.closest('[data-draft]');
+ if(!draft.contains(e.relatedTarget))createDraftRow(draft,false);
 });
 view.addEventListener('scroll',e=>{
  const grid=e.target;

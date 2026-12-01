@@ -85,7 +85,7 @@ async function load(force=false){
   const next=await api('/api/workspace');
   reachable=true;lastRefresh=new Date();
   if(force || next.version!==revision || next.mode!==mode){
-   if(!force && (dialog.open || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft') ||
+   if(!force && (dialog.open || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
      document.activeElement?.id==='worksheet-search')){
     pendingRemote=true;syncBadge();return;
    }
@@ -177,7 +177,7 @@ function paintWorksheet(){
  const target=$('#worksheet-rows');
  if(!target)return;
  const rows=filteredRows(), seen=new Set(), selection=rows.filter(r=>selected.has(r.id)).length;
- $('#worksheet-foot').textContent=(selection?selection+' selected · ':'')+rows.length+' rows shown · Click a cell to edit · Right-click a row for more actions';
+ $('#worksheet-foot').textContent=(selection?selection+' selected · Press Delete to remove rows · ':'')+rows.length+' rows shown · Click a cell to edit · Right-click a row for more actions';
  for(const control of $$('[data-action="group"],[data-action="add-group"],[data-action="row-actions"],#bulk-status',view))control.disabled=!selected.size;
  const checkbox=$('#select-all');
  checkbox.checked=!!rows.length&&selection===rows.length;checkbox.indeterminate=selection>0&&selection<rows.length;
@@ -204,32 +204,60 @@ function paintWorksheet(){
  }).join('')+(draftsVisible()?draftRows(0,drafts):rows.length?'':'<tr><td colspan="10">'+empty('No work items match this view.')+'</td></tr>');
 }
 function draftsVisible(){return !!(clientId&&!filter&&!query.trim());}
+function worksheetNumber(value){
+ const raw=value.trim().replace(/^₹\s*/,'');
+ if(!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})?(?:\.\d+)?$/.test(raw)||!raw)return null;
+ const number=Number(raw.replaceAll(',',''));
+ return Number.isFinite(number)?number:null;
+}
 function draftRows(start,end){
  let html='';
  for(let index=start;index<end;index++){
-  html+='<tr class="draft-row"><td></td><td class="serial">·</td><td></td><td><input type="text" class="cell draft-cell" data-draft="'+index+
-   '" aria-label="New work description" placeholder="'+(index===0?'Type a service to add a row…':'')+
-   '"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+  html+='<tr class="draft-row" data-draft="'+index+'"><td></td><td class="serial">·</td><td></td><td><input type="text" class="cell draft-cell" data-draft-field="service"'+
+   ' aria-label="New work description" placeholder="'+(index===0?'Type a service to add a row…':'')+
+   '"></td><td class="num"><input class="cell draft-cell" inputmode="decimal" data-draft-field="qty" aria-label="New work quantity" placeholder="1"></td>'+
+   '<td class="num"><input class="cell draft-cell" inputmode="decimal" data-draft-field="rate" aria-label="New work rate" placeholder="0"></td>'+
+   '<td class="num" data-draft-total></td><td></td><td></td><td></td></tr>';
  }
  return html;
 }
-async function createDraftRow(editor,next){
- const service=editor.value.trim();
- if(!service||editor.disabled||saving)return;
- const cid=clientId, index=Number(editor.dataset.draft);
- editor.disabled=true;
+function draftValues(row){
+ const value=key=>$('[data-draft-field="'+key+'"]',row).value.trim();
+ const service=value('service'), qty=value('qty'), rate=value('rate');
+ return {service,qty,rate,quantity:qty?worksheetNumber(qty):1,unitRate:rate?worksheetNumber(rate):0};
+}
+function paintDraftTotal(row){
+ const {service,qty,rate,quantity,unitRate}=draftValues(row);
+ $('[data-draft-total]',row).textContent=(service||qty||rate)&&quantity!=null&&unitRate!=null?money(quantity*unitRate):'';
+}
+async function createDraftRow(row,next){
+ const draft=draftValues(row);
+ if(!draft.service){
+  if(next)$('[data-draft-field="service"]',row).focus();
+  return;
+ }
+ if(row.dataset.saving||saving)return;
+ if(draft.quantity==null||draft.unitRate==null){
+  notify('Enter a valid quantity and rate.');
+  return;
+ }
+ const cid=clientId, index=Number(row.dataset.draft);
+ row.dataset.saving='true';
  try {
   await change(d=>{
    const serial=nextSerial(d.items.filter(r=>r.client===cid));
-   d.items.push(newRow({service,date:today(),qty:1,rate:0,status:'Pending'},cid,serial));
+   d.items.push(newRow({service:draft.service,date:today(),qty:draft.quantity,rate:draft.unitRate,status:'Pending'},cid,serial));
   },'Work row added.');
-  const draft=next?$('[data-draft="0"]',view):null;
-  if(draft&&clientId===cid)draft.focus();
+  const following=next?$('[data-draft="0"] [data-draft-field="service"]',view):null;
+  if(following&&clientId===cid)following.focus();
  }catch(error){
   const retry=$('[data-draft="'+index+'"]',view);
-  if(retry)retry.value=service;
+  if(retry&&clientId===cid){
+   for(const key of ['service','qty','rate'])$('[data-draft-field="'+key+'"]',retry).value=draft[key];
+   paintDraftTotal(retry);
+  }
   notify(error.message);
- }finally{editor.disabled=false;}
+ }finally{delete row.dataset.saving;}
 }
 function rowHtml(r){
  const field=(name,value,kind='')=>'<button type="button" class="cell '+kind+'" data-action="cell" data-id="'+esc(r.id)+'" data-field="'+name+'" title="'+esc(value)+'">'+esc(value||'—')+'</button>';
@@ -329,7 +357,7 @@ function editCell(button){
   editor.className='cell inline-cell';
   editor.dataset.edit=field;
   editor.setAttribute('aria-label',label);
-  if(opts.type==='number'){editor.type='number';editor.min='0';editor.step='any';}
+  if(opts.type==='number')editor.inputMode='decimal';
   editor.value=r[field]??'';
   const initial=editor.value;
   button.replaceWith(editor);editor.focus();editor.select();
@@ -343,8 +371,9 @@ function editCell(button){
    if((field==='service'||opts.type==='number')&&!value){
     notify(label+' is required.');return;
    }
-   if(!editor.validity.valid){notify('Enter a valid '+label.toLowerCase()+'.');return;}
-   try{await change(d=>storeCell(d,r.id,field,value),'Cell updated.');}
+   const saved=opts.type==='number'?worksheetNumber(value):value;
+   if(saved==null){notify('Enter a valid '+label.toLowerCase()+'.');return;}
+   try{await change(d=>storeCell(d,r.id,field,saved),'Cell updated.');}
    catch(error){notify(error.message);}
   }
   editor.addEventListener('blur',commit);
