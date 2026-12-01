@@ -87,6 +87,10 @@ body{background:#f6f9f6}
 .topbar{height:59px;display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,auto) minmax(240px,1fr);align-items:center;gap:12px;padding:0 14px;background:#fdfefd;border-color:#dbe5dc}
 .topbar .back-nav{justify-self:start;gap:4px;border-radius:18px;color:#285440;background:#f8fbf8;padding:6px 11px}
 .topbar .back-nav svg{width:13px;height:13px}
+.worksheet .row-number{width:100%;padding:0;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit}
+.worksheet .row-number:hover{background:#e4f2e8;color:#175c3b}
+.group-set-status{min-width:0;max-width:100%;color:#285440;border-color:#cbdacf;font-size:11px;font-weight:650}
+.group-head .group-set-status{padding:3px 4px}
 #navigation{border:1px solid #dbe5dd;border-radius:11px;overflow:auto;min-width:0;background:#fbfdfb}
 .nav{justify-content:center;padding:0 13px;height:39px;border-right:1px solid #e1ebe2;color:#3e5648}.nav:last-child{border-right:0}
 .nav svg{color:#518167}.nav:hover{background:#edf8ef;color:#1f5e42}

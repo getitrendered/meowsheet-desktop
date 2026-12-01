@@ -15,6 +15,7 @@ const arrays = ['clients','items','groups','receipts','invoices','notices','diag
 const emptyWorkspace = {schema:1,settings:{}, ...Object.fromEntries(arrays.map(key=>[key,[]]))};
 const seed = path.join(packaged,'studio.seed.json');
 const config = path.join(packaged,'supabase.json');
+const logo = path.join(packaged,'logo.png');
 fs.mkdirSync(directory, {recursive:true});
 const db = new DatabaseSync(path.join(directory,'studio.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, body TEXT NOT NULL)');
@@ -144,6 +145,10 @@ const server=http.createServer(async (req,res)=>{
         res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, max-age=86400'});
         return res.end(fs.readFileSync(path.join(stickerDirectory,id+'.webp')));
       }
+    }
+    if(req.method==='GET' && url.pathname==='/logo.png' && fs.existsSync(logo)) {
+      res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store'});
+      return res.end(fs.readFileSync(logo));
     }
     if(url.pathname==='/api/notifications/reminders' && req.method==='POST')return json(res,200,{alerts:reminderAlerts()});
     if(url.pathname==='/api/notifications/update' && req.method==='POST') {

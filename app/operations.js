@@ -33,7 +33,11 @@ function groupCard(g){
   '<progress aria-label="Task progress" value="'+progress+'" max="100">'+progress+'%</progress></div>'+
   '<div class="group-card-actions"><div class="group-action-line">'+(paid?sheet+invoice+deal:invoice+action('Mark sent','group-sent','',!left)+
   action('Mark paid','group-paid','',!rows.length))+'</div><div class="group-action-line">'+(paid?'':deal)+paidDate+
-   action('Add rows','group-add-rows','group-add-action')+'</div></div></article>';
+   action('Add rows','group-add-rows','group-add-action')+(paid?'':groupStatusControl(g,rows.length>0))+'</div></div></article>';
+}
+function groupStatusControl(g,enabled){
+ return '<select class="group-set-status" data-group-status="'+esc(g.id)+'" aria-label="Set status for '+esc(g.name)+'"'+
+  (enabled?'':' disabled')+'><option value="">Set status…</option>'+options(statuses)+'</select>';
 }
 
 function renameGroup(g){
@@ -59,12 +63,12 @@ function ungroup(g){
   },'Group removed. Work rows kept.');
  },'Ungroup');
 }
-function markGroupSent(g){
- const rows=activeGroupRows(g).filter(r=>!accepted(r));
- if(!rows.length)return;
- modal('Mark group sent · '+g.name,'<p>Mark '+rows.length+' unfinished work rows Sent?</p>',async()=>{
-  await change(d=>activeGroupRows(g,d).filter(r=>!accepted(r)).forEach(r=>setStatus(d,r,'Sent')),'Group marked sent.');
- },'Mark sent');
+function markGroupSent(g){return setGroupStatus(g,'Sent');}
+function setGroupStatus(g,status){
+ if(status==='Paid')return markGroupPaid(g);
+ const canChange=r=>r.status!=='Paid'&&r.status!==status;
+ if(!statuses.includes(status)||!activeGroupRows(g).some(canChange))return;
+ return change(d=>activeGroupRows(g,d).filter(canChange).forEach(r=>setStatus(d,r,status)),'Group marked '+status.toLowerCase()+'.');
 }
 function groupInvoices(d,g,rows){
  const ids=new Set(rows.map(r=>r.id));

@@ -241,7 +241,8 @@ internal sealed class DesktopWindow : Form
         Text = "MeowSheet";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        var artwork = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MeowSheet.Brand.ico");
+        Icon = File.Exists(artwork) ? new Icon(artwork) : System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         notifications.Icon = Icon;
         notifications.Text = "MeowSheet";
         notifications.Visible = true;

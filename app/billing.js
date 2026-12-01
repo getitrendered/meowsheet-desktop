@@ -55,8 +55,8 @@ function desktopCanPrompt(){
 }
 function showAvailableUpdate(update){
  promptedVersion=update.version;
- modal('MeowSheet update found','<div class="update-heading"><span class="update-icon">'+icon('export')+
-  '</span><div><h3>MeowSheet '+esc(update.version)+'</h3><p>Current version '+esc(update.current)+'</p></div></div>'+
+ modal('MeowSheet update found','<div class="update-heading"><img class="update-icon" src="/logo.png" alt="">'+
+  '<div><h3>MeowSheet '+esc(update.version)+'</h3><p>Current version '+esc(update.current)+'</p></div></div>'+
   '<h3 class="notes-title">Release notes</h3><div class="release-notes">'+esc((update.notes||'No release notes were included.')
    .replace(/^#{1,6}\s+/gm,'').replace(/\*\*/g,''))+'</div>',null);
  const actions=$('.form-actions',dialog);

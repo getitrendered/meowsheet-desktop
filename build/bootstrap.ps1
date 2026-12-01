@@ -14,7 +14,7 @@ $app = Join-Path $staging 'MeowSheet/app'
 New-Item -ItemType Directory -Path $app -Force | Out-Null
 $desktop = Split-Path $app
 $sdk = (Resolve-Path $WebViewSdkPath).Path
-$files = @('billing.js','bootstrap.cjs','events.js','index.html','operations.js','server.cjs','studio.js','style.css','update.cjs','version.json')
+$files = @('billing.js','bootstrap.cjs','events.js','index.html','logo.png','operations.js','server.cjs','studio.js','style.css','update.cjs','version.json')
 foreach ($name in $files) {
     Copy-Item -LiteralPath (Join-Path $root "app/$name") -Destination $app
 }
@@ -33,6 +33,7 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $launcher = Join-Path $staging 'MeowSheet/MeowSheet.exe'
 $icon = Join-Path $PSScriptRoot 'MeowSheet.ico'
 $manifest = Join-Path $PSScriptRoot 'MeowSheet.manifest'
+Copy-Item -LiteralPath $icon -Destination (Join-Path $desktop 'MeowSheet.Brand.ico')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'MeowSheet.exe.config') -Destination $desktop
 & $compiler /nologo /target:winexe /platform:x64 "/out:$launcher" "/win32icon:$icon" "/win32manifest:$manifest" /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     "/r:$desktop/Microsoft.Web.WebView2.Core.dll" "/r:$desktop/Microsoft.Web.WebView2.WinForms.dll" (Join-Path $PSScriptRoot 'Launcher.cs')

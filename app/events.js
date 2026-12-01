@@ -245,25 +245,43 @@ view.addEventListener('change',e=>{
   const rows=filteredRows();
   rows.forEach(r=>el.checked?selected.add(r.id):selected.delete(r.id));paintWorksheet();
  }
- if(el.dataset.select){
-  if(el.checked)selected.add(el.dataset.select);else selected.delete(el.dataset.select);
-  lastSelected=el.dataset.select;paintWorksheet();
- }
+ if(el.dataset.select)selectWorksheetRow(el.dataset.select,{checked:el.checked,focus:'[data-select]'});
  if(el.id==='status-filter'){filter=el.value;selected.clear();lastSelected='';paintWorksheet();}
  if(el.id==='bulk-status'&&el.value){applyStatus(el.value);el.value='';}
  if(el.id==='revenue-year'){year=el.value;openMonths.clear();render();}
  if(el.id==='revenue-client'){revenueClient=el.value;openMonths.clear();render();}
  if(el.id==='groups-client'){groupsClient=el.value;render();}
+ if(el.dataset.groupStatus&&el.value){
+  const status=el.value;el.value='';
+  Promise.resolve(setGroupStatus(findRecord(state.groups,el.dataset.groupStatus),status)).catch(error=>notify(error.message));
+ }
 });
+function selectWorksheetRow(id,{range=false,add=false,checked,focus}={}){
+ const shown=$$('[data-row]',view).map(row=>row.dataset.row);
+ const anchor=shown.indexOf(lastSelected), target=shown.indexOf(id);
+ if(target<0)return;
+ if(range&&anchor>=0){
+  if(!add)selected.clear();
+  shown.slice(Math.min(anchor,target),Math.max(anchor,target)+1).forEach(key=>selected.add(key));
+ }else{
+  if(checked!==undefined)checked?selected.add(id):selected.delete(id);
+  else if(add)selected.has(id)?selected.delete(id):selected.add(id);
+  else{selected.clear();selected.add(id);}
+  lastSelected=id;
+ }
+ paintWorksheet();
+ if(focus)$$('[data-row]',view).find(row=>row.dataset.row===id)?.querySelector(focus)?.focus({preventScroll:true});
+}
 view.addEventListener('click',e=>{
- const el=e.target.closest('[data-select]');
- if(!el||!e.shiftKey||!lastSelected)return;
- e.preventDefault();
- const ids=$$('[data-row]',view).map(r=>r.dataset.row);
- const a=ids.indexOf(lastSelected), b=ids.indexOf(el.dataset.select);
- if(a<0||b<0)return;
- ids.slice(Math.min(a,b),Math.max(a,b)+1).forEach(key=>selected.add(key));
- lastSelected=el.dataset.select;setTimeout(paintWorksheet,0);
+ const row=e.target.closest('[data-row]');
+ const add=e.ctrlKey||e.metaKey;
+ const number=e.target.closest('.row-number'), checkbox=e.target.closest('[data-select]');
+ if(!row||(!number&&!e.shiftKey&&!add)||e.target.closest('.inline-cell'))return;
+ e.preventDefault();e.stopPropagation();
+ const options={range:e.shiftKey,add,focus:number?'.row-number':checkbox?'[data-select]':null};
+ // A modified checkbox has already toggled natively for the click event.
+ if(checkbox&&add&&!e.shiftKey)options.checked=checkbox.checked;
+ selectWorksheetRow(row.dataset.row,options);
 });
 view.addEventListener('toggle',e=>{
  if(!e.target.dataset.month||!e.target.isConnected)return;

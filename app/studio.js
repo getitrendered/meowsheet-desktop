@@ -8,6 +8,7 @@ const paths={
  cat:'M4 11V4l5 4h6l5-4v7a8 8 0 0 1-16 0ZM9 13h.01M15 13h.01M10 16h4',
  grid:'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18',
  pin:'m16 3 5 5-4 1-3 5-5 1-4-4 1-5 5-3 5 0zM9 15l-6 6',
+ notice:'M9 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4M9 4h6v5H9zM7 13h10M7 17h7',
  layers:'m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
  bars:'M3 3v17h18M8 15v-3m5 3V8m5 7V5',
  box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10',
@@ -56,7 +57,7 @@ let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=n
 let saving=false, reachable=true, toastTimer, pendingRemote=false, lastRefresh=null;
 let drafts=24;
 const viewHistory=[];
-const navigation=[['Worksheet','grid'],['Notice Board','pin'],['Groups','layers'],['Revenue','bars'],
+const navigation=[['Worksheet','grid'],['Notice Board','notice'],['Groups','layers'],['Revenue','bars'],
  ['Rentals','box'],['Invoices','file'],['Client Details','people'],['Settings','settings']];
 $('#back-nav').insertAdjacentHTML('afterbegin',icon('back'));
 $('#full-window').innerHTML=icon('expand');
@@ -197,7 +198,7 @@ function paintWorksheet(){
   return '<tr class="group-row" data-sheet-group="'+esc(g.id)+'" tabindex="-1"><td colspan="10"><div class="group-head">'+button(closed?'Expand':'Collapse','fold','icon',closed?'chevron':'down',g.id)+
    '<strong>'+esc(g.name)+'</strong><small>'+completed+'/'+active.length+' complete · '+(g.deal==null?'Total ':'Agreed ')+money(groupValue(g))+'</small><div class="actions">'+
    button('Select all','select-group','','',g.id)+button('Create invoice','invoice','tinted','',g.id,!active.length)+
-   button('Mark sent','group-sent','','',g.id,completed===active.length)+button('Mark paid','group-paid','','',g.id,paid===active.length)+
+   button('Mark sent','group-sent','','',g.id,completed===active.length)+button('Mark paid','group-paid','','',g.id,paid===active.length)+groupStatusControl(g,active.length&&paid<active.length)+
    button(g.deal==null?'Group deal':'Edit deal','deal','','',g.id,!active.length)+button('Paid date','group-paid-date','','',g.id,!paid)+
    button('Add rows','group-add-rows','tinted','plus',g.id)+button('Rename','rename-group','','',g.id)+button('Ungroup','ungroup','','',g.id)+'</div></div></td></tr>'+
    (closed?'':members.map(rowHtml).join(''));
@@ -261,7 +262,9 @@ async function createDraftRow(row,next){
 }
 function rowHtml(r){
  const field=(name,value,kind='')=>'<button type="button" class="cell '+kind+'" data-action="cell" data-id="'+esc(r.id)+'" data-field="'+name+'" title="'+esc(value)+'">'+esc(value||'—')+'</button>';
- return '<tr data-row="'+esc(r.id)+'" class="'+(selected.has(r.id)?'selected':'')+'"><td><input type="checkbox" aria-label="Select row '+esc(r.serial)+'" data-select="'+esc(r.id)+'"'+(selected.has(r.id)?' checked':'')+'></td><td class="serial">'+esc(r.serial)+'</td><td>'+field('date',fmtDate(r.date))+'</td><td>'+field('service',r.service,'service')+'</td><td class="num">'+field('qty',String(r.qty??''))+'</td><td class="num">'+field('rate',r.rate==null?'':num(r.rate) || r.rate)+'</td><td class="num">'+money(valueOf(r))+'</td><td><button type="button" class="chip '+esc(r.status.toLowerCase())+'" data-action="cell" data-field="status" data-id="'+esc(r.id)+'"><i></i>'+esc(r.status)+'</button></td><td class="num">'+field('advance',money(r.advance))+'</td><td>'+field('remarks',r.remarks)+'</td></tr>';
+ return '<tr data-row="'+esc(r.id)+'" class="'+(selected.has(r.id)?'selected':'')+'"><td><input type="checkbox" aria-label="Select row '+esc(r.serial)+'" data-select="'+esc(r.id)+'"'+(selected.has(r.id)?' checked':'')+'></td><td class="serial">'+
+  '<button type="button" class="row-number" aria-label="Select row '+esc(r.serial)+' by number" title="Select row · Shift-click for a range · Ctrl-click to toggle">'+esc(r.serial)+'</button></td>'+
+  '<td>'+field('date',fmtDate(r.date))+'</td><td>'+field('service',r.service,'service')+'</td><td class="num">'+field('qty',String(r.qty??''))+'</td><td class="num">'+field('rate',r.rate==null?'':num(r.rate) || r.rate)+'</td><td class="num">'+money(valueOf(r))+'</td><td><button type="button" class="chip '+esc(r.status.toLowerCase())+'" data-action="cell" data-field="status" data-id="'+esc(r.id)+'"><i></i>'+esc(r.status)+'</button></td><td class="num">'+field('advance',money(r.advance))+'</td><td>'+field('remarks',r.remarks)+'</td></tr>';
 }
 function activeGroupRows(g,source=state){return source.items.filter(r=>r.group===g.id&&r.status!=='Discarded');}
 function effective(r,source=state){
