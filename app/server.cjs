@@ -385,6 +385,7 @@ const server=http.createServer(async (req,res)=>{
       if(action==='generate'||action==='pair'){
         if(setting.get('shared')||workspaceModeChanging)return json(res,409,{error:'Disconnect shared editing before changing the pairing code.'});
         if(action==='pair'&&(typeof code!=='string'||!pairPattern.test(code)))return json(res,400,{error:'Enter the full pairing code.'});
+        if(action==='generate'&&pair)return json(res,200,{code:pair});
         setPair(action==='generate'?crypto.randomBytes(32).toString('hex'):code);
         return json(res,200,{code:pair});
       }
@@ -395,14 +396,19 @@ const server=http.createServer(async (req,res)=>{
           dropSetting.run('shared');dropSetting.run('shared-cache');
           return json(res,200,{shared:false});
         }
-        if(!['connect','initialize'].includes(action)||!pair)return json(res,400,{error:'Pair both PCs before enabling shared editing.'});
-        const secret=pair;
+        const joining=action==='join';
+        if(joining&&(typeof code!=='string'||!pairPattern.test(code)))return json(res,400,{error:'Enter the full workspace code.'});
+        if(joining&&setting.get('shared')?.value&&code!==pair)
+          return json(res,409,{error:'Switch to your local worksheet before joining a different workspace.'});
+        const secret=joining?code:pair;
+        if(!['connect','initialize','join'].includes(action)||!secret)return json(res,400,{error:'Enter a workspace code first.'});
         let remote=await sharedRequest(secret,'read');
         if(remote.error==='empty'&&action==='initialize')
           remote=await sharedRequest(secret,'initialize',0,addRecoveredInvoices(JSON.parse(read.get().body)));
-        if(remote.error==='empty')return json(res,409,{error:'The owner must share their worksheet first.'});
-        if(!remote.state)return json(res,409,{error:'This pairing code has not been provisioned for shared editing.'});
-        if(pair!==secret)return json(res,409,{error:'The pairing code changed. Try again.'});
+        if(remote.error==='empty')return json(res,409,{error:'Ask your teammate to copy their workspace code first.'});
+        if(!remote.state)return json(res,409,{error:joining?'This code has no shared workspace. Check the code with your teammate.':
+          'Register this code in Supabase first. Open Workspace setup to copy the setup line.'});
+        if(joining&&pair!==secret)setPair(secret);
         cacheShared(remote.version,remote.state);setSetting.run('shared',secret);
         return json(res,200,{shared:true});
       }finally{workspaceModeChanging=false;}

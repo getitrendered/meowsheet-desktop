@@ -38,22 +38,35 @@ let reactionLibrary, reactionTimer, reactionBusy=false, chosenReaction='', react
 async function teamDialog(){
  const team=await api('/api/team');
  if(!team.configured){modal('Pair MeowSheet PCs','<p>Open the configured Windows package to connect to Supabase.</p>');return;}
- modal('Pair MeowSheet PCs','<p class="dialog-note">Use the same pairing code on both PCs. No account is needed. Share the code only with your teammate.</p>'+
-  fields(input('Pairing code','pairing',team.code,{...full,hint:'Paste the code from the other PC'}))+
-  '<p class="content-gap">'+(!team.code?'No pairing code yet.':team.peerOnline?'Teammate online.':team.connected?'Connected to pings. Waiting for your teammate.':'Connecting to pings…')+'</p>'+
-  '<div class="actions">'+button('Generate code','generate-pair','','', '',team.shared)+button('Use this code','use-pair','','','',team.shared)+
-  button('Copy code','copy-pair','','','',!team.code)+'</div>'+
-  '<h3 style="margin-top:16px">Shared worksheet</h3><p class="content-gap">The owner shares their local worksheet first. The other PC can then open that shared copy.</p>'+
-  '<div class="actions">'+(team.shared?button('Switch to local worksheet','disconnect-shared'):
-   button('Share this PC’s worksheet','start-shared','tinted','','',!team.code)+button('Open shared worksheet','join-shared','primary','','',!team.code)+
-   button('Copy Supabase setup line','copy-provision','','','',!team.code))+'</div>',null);
+ const share=team.code?button('Copy code','copy-pair','primary'):button('Generate code','generate-pair','primary');
+ const join=team.shared?'':fields(input('Workspace code','pairing','',{...full,hint:'Paste the code your teammate shared'}))+
+  '<div class="actions">'+button('Join workspace','use-pair','tinted')+'</div>';
+ modal('Pair MeowSheet PCs','<p class="dialog-note">'+(team.shared?'Shared worksheet connected. Share your code privately with your teammate.':
+  'Copy your code to share this PC’s worksheet, or paste the code your teammate sent to join theirs.')+'</p>'+
+  '<div class="actions">'+share+'</div>'+join+
+  '<details class="content-gap"><summary>Workspace setup</summary><div class="actions">'+(team.shared?
+   button('Switch to local worksheet','disconnect-shared'):button('Copy Supabase setup line','copy-provision','','','',!team.code))+'</div></details>');
 }
 async function pairAction(action){
  try{
-  const code=action==='pair'?$('[name=pairing]',dialog).value.trim().toLowerCase():undefined;
+  if(action==='join'&&(saving||businessDirty))throw new Error('Finish saving your changes before joining.');
+  const code=action==='join'?$('[name=pairing]',dialog).value.trim().toLowerCase():undefined;
   await api('/api/team','POST',{action,code});
+  if(action==='join'){await load(true);notify('Shared worksheet connected.');}
   await teamDialog();
  }catch(error){$('.error-text',dialog).textContent=error.message;}
+}
+async function copyWorkspaceCode(){
+ const team=await api('/api/team');
+ if(!team.code)return;
+ if(!team.shared){
+  if(saving||businessDirty)throw new Error('Finish saving your changes before sharing.');
+  await api('/api/team','POST',{action:'initialize'});
+  await load(true);
+ }
+ await navigator.clipboard.writeText(team.code);
+ await teamDialog();
+ notify('Workspace code copied.');
 }
 function changeShared(action){
  if(saving){notify('Wait for the current edit to save.');return;}
@@ -219,8 +232,8 @@ const actionHandlers={
  'sync-now':syncWorkspace,
  'full-window':()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
  'cat-ping':showReactionPicker,
- team:teamDialog,'generate-pair':()=>pairAction('generate'),'use-pair':()=>pairAction('pair'),
- 'copy-pair':async()=>{const {code}=await api('/api/team');if(code){await navigator.clipboard.writeText(code);notify('Pairing code copied.');}},
+ team:teamDialog,'generate-pair':()=>pairAction('generate'),'use-pair':()=>pairAction('join'),
+ 'copy-pair':async()=>{try{await copyWorkspaceCode();}catch(error){$('.error-text',dialog).textContent=error.message;}},
  'copy-provision':async()=>{
   const {provisioningHash}=await api('/api/team');
   if(!/^[a-f0-9]{64}$/.test(provisioningHash||''))return;
