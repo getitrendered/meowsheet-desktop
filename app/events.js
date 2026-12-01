@@ -66,6 +66,19 @@ function changeShared(action){
   notify(action==='disconnect'?'Local worksheet opened.':'Shared worksheet connected.');
  },action==='initialize'?'Share worksheet':action==='connect'?'Connect':'Use local worksheet');
 }
+async function syncWorkspace(){
+ if(saving||syncing)return;
+ if(businessDirty){notify('Save business settings before syncing.');return;}
+ if(!mode.startsWith('shared'))return teamDialog();
+ syncing=true;
+ syncBadge();
+ try{
+  const result=await load(true);
+  if(result==='shared')notify('Synced with Supabase.');
+  else if(result==='shared-offline'||!reachable)notify('Supabase is unreachable. Showing the last synced copy.');
+  else if(result==='local')await teamDialog();
+ }finally{syncing=false;syncBadge();}
+}
 async function showReactionPicker(){
  const [library,team]=await Promise.all([api('/api/reactions'),api('/api/team')]);
  reactionLibrary=library;
@@ -203,11 +216,7 @@ const actionHandlers={
  print:()=>window.print(),connection:connectionDialog,'read-source':fetchSample,
  'check-updates':checkForDesktopUpdate,'install-update':installDesktopUpdate,
  'restart-update':restartDesktopUpdate,
- 'sync-now':async()=>{
-  if(saving)return;
-  await load();
-  if(reachable)notify(mode==='shared-offline'?'Shared workspace is offline.':mode==='shared'?'Shared workspace refreshed.':'Local workspace refreshed.');
- },
+ 'sync-now':syncWorkspace,
  'full-window':()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
  'cat-ping':showReactionPicker,
  team:teamDialog,'generate-pair':()=>pairAction('generate'),'use-pair':()=>pairAction('pair'),

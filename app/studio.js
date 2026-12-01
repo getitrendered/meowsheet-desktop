@@ -54,7 +54,7 @@ const panel=(title,body,extra='')=>'<section class="panel content-gap"><div clas
 
 let state, revision=0, mode='local', page='Worksheet', clientId='', filter='', query='';
 let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Set(), lastSelected='';
-let saving=false, reachable=true, toastTimer, pendingRemote=false, lastRefresh=null;
+let saving=false, syncing=false, reachable=true, toastTimer, pendingRemote=false, lastSharedSync=null;
 let drafts=24;
 const viewHistory=[];
 const navigation=[['Worksheet','grid'],['Notice Board','notice'],['Groups','layers'],['Revenue','bars'],
@@ -67,13 +67,14 @@ function notify(message){
 }
 function syncBadge(){
  const s=$('#sync-state');
- s.disabled=saving;
- const time=lastRefresh?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+ s.disabled=saving||syncing;
+ const time=lastSharedSync?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
  const shared=mode.startsWith('shared');
- s.innerHTML=icon('refresh')+'<span><strong>Sync now</strong><small>'+esc(mode==='shared-offline'?'Shared · offline':
-  !reachable?'Workspace unavailable':saving?'Saving…':pendingRemote?'Changes available':time?(shared?'Shared · ':'Local · ')+time:'Local workspace')+'</small></span>';
+ s.innerHTML=icon('refresh')+'<span><strong>Sync now</strong><small>'+esc(syncing?'Syncing…':saving?'Saving…':
+  !shared?'Connect to Supabase':mode==='shared-offline'||!reachable?'Shared · offline':
+  pendingRemote?'Changes available':time?'Synced · '+time:'Shared workspace')+'</small></span>';
  s.classList.toggle('error',!reachable||pendingRemote||mode==='shared-offline');
- s.title=shared?'Refresh the shared Supabase workspace.':'Refresh the local workspace.';
+ s.title=shared?'Pull the latest saved worksheet from Supabase.':'Set up shared worksheet sync.';
 }
 async function api(url,method='GET',payload){
  const r=await fetch(url,{method,headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});
@@ -85,10 +86,10 @@ async function load(force=false){
  if(saving)return;
  try {
   const next=await api('/api/workspace');
-  if(saving||(!force&&next.mode===mode&&next.version<revision))return;
-  reachable=true;lastRefresh=new Date();
+  if(saving||(next.mode===mode&&next.version<revision))return;
+  reachable=true;
   if(force || next.version!==revision || next.mode!==mode){
-   if(!force && (dialog.open || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
+   if(!force && (dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
      document.activeElement?.id==='worksheet-search')){
     pendingRemote=true;syncBadge();return;
    }
@@ -96,6 +97,10 @@ async function load(force=false){
    if(!state.clients.some(c=>c.id===clientId))clientId=state.clients[0]?.id||'';
    render(true);
   }
+  if(next.mode==='shared')lastSharedSync=new Date();
+  if(next.mode==='local')lastSharedSync=null;
+  syncBadge();
+  return next.mode;
  } catch(error){
   reachable=false;
   if(!state)view.innerHTML='<article class="panel empty">'+esc(error.message)+' '+button('Try again','retry')+' '+button('Pair MeowSheet PCs','team')+'</article>';
@@ -110,6 +115,7 @@ async function change(update,message){
  saving=true;syncBadge();
  try {
   const reply=await api('/api/workspace','PUT',{version:revision,state:next,mode});
+  if(mode==='shared')lastSharedSync=new Date();
   state=next;revision=reply.version;reachable=true;pendingRemote=false;render(true);
   if(message)notify(message);
  } catch(error){
