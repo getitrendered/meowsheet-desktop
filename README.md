@@ -11,7 +11,7 @@ MeowSheet checks GitHub on startup and shows release notes in the app when it fi
 ## Publish an app update
 
 1. Update the app files and bump the version in **app/version.json**.
-2. Push the commit, then push a matching annotated tag such as **v1.0.2**. Write the user-facing release notes in the tag annotation so they appear on GitHub and in the app.
+2. Push the commit, then push a matching annotated tag. Use `git tag -a --cleanup=verbatim v1.0.2 -F notes.md` to keep the release-note headings on GitHub and in the app.
 3. GitHub Actions publishes the app update. Windows clients can then install it from Settings.
 
 The Windows bootstrap is required for first-time setup. Updates to the app files are published separately from the bootstrap executable.

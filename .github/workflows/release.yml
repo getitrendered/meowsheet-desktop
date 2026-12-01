@@ -9,6 +9,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.16.0'
@@ -35,4 +37,7 @@ jobs:
         run: |
           $assets = @('release/MeowSheet-Update.json')
           if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
-          gh release create "$env:GITHUB_REF_NAME" @assets --verify-tag --notes-from-tag --title "MeowSheet Desktop $env:GITHUB_REF_NAME"
+          $notes = git for-each-ref '--format=%(contents)' "refs/tags/$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -or !$notes) { throw 'The release tag must contain release notes.' }
+          $notes | Set-Content -LiteralPath 'release/notes.md' -Encoding utf8
+          gh release create "$env:GITHUB_REF_NAME" @assets --verify-tag --notes-file 'release/notes.md' --title "MeowSheet Desktop $env:GITHUB_REF_NAME"
