@@ -108,6 +108,7 @@ body{background:#f6f9f6}
 .workbook-title h1,.client-title{color:#2e4d3f}.client-title:hover{background:#eaf6ed;color:#145e3b}
 .workbook-bar,.workbook .toolbar{border-bottom-color:#dce6dd}
 .workbook .toolbar{background:#fbfdfb}.worksheet-tools{flex:1}
+.selection-total{padding:5px 9px;border:1px solid #c4e1cc;border-radius:8px;background:#e8f5ea;color:#16613e;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tool-divider{width:1px;height:20px;margin-inline:3px;background:#dce8df}
 .button{border-color:#dbe6df}.button:hover{background:#f1f8f2;border-color:#c3ddc9}
 .button.primary,.button.primary:hover{background:#147d50;color:#fff;border-color:#147d50;box-shadow:0 2px 4px #137c4b25}

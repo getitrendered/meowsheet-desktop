@@ -192,7 +192,7 @@ function filteredRows(){
 }
 function worksheet(){
  return '<section class="workbook"><div class="workbook-bar"><div class="workbook-title"><h1>Worksheet</h1>'+icon('chevron')+'<button type="button" class="client-title" data-action="current-client" title="Open current client details">'+esc(nameFor(clientId))+'</button></div>'+
- '<div class="actions"><label class="search">'+icon('search')+'<input id="worksheet-search" aria-label="Find work" placeholder="Find work…" value="'+esc(query)+'"></label><select id="status-filter" aria-label="Filter by status">'+options([['','All work'],...statuses],filter)+'</select></div></div>'+
+ '<div class="actions"><output id="selection-total" class="selection-total" hidden></output><label class="search">'+icon('search')+'<input id="worksheet-search" aria-label="Find work" placeholder="Find work…" value="'+esc(query)+'"></label><select id="status-filter" aria-label="Filter by status">'+options([['','All work'],...statuses],filter)+'</select></div></div>'+
  '<div class="toolbar"><div class="actions worksheet-tools"><select id="bulk-status" aria-label="Set status"><option value="">Set status…</option>'+options(statuses)+'</select>'+
  button('Group project','group','','layers','',!selected.size)+button('Add to group','add-group','','plus','',!selected.size)+button('Row actions','row-actions','','more','',!selected.size)+
  '<span class="tool-divider"></span>'+button('Add row','row','primary','plus')+button('Add multiples','multiple','tinted','plus')+
@@ -200,7 +200,16 @@ function worksheet(){
  '<div class="grid-scroll"><table class="data-table worksheet"><colgroup><col style="width:37px"><col style="width:50px"><col style="width:105px"><col><col style="width:54px"><col style="width:76px"><col style="width:81px"><col style="width:102px"><col style="width:77px"><col class="worksheet-remarks"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select visible rows"></th><th>SR</th><th>Date</th><th>Service provided</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th><th>Status</th><th class="num">Advance</th><th>Remarks</th></tr></thead><tbody id="worksheet-rows"></tbody></table></div>'+
  '<div class="clients-bar"><strong>CLIENTS</strong><div class="tabs">'+state.clients.map(c=>'<button type="button" data-action="switch" data-id="'+esc(c.id)+'" class="tab'+(c.id===clientId?' current':'')+'">'+esc(c.name)+'</button>').join('')+'</div><button type="button" class="button icon" data-action="new-client" aria-label="New client" title="New client">'+icon('plus')+'</button></div><div class="table-foot" id="worksheet-foot"></div></section>';
 }
+function paintSelectionTotal(){
+ const output=$('#selection-total',view);
+ if(!output)return;
+ const rows=selected.size?state.items.filter(row=>selected.has(row.id)):[];
+ output.hidden=!rows.length;
+ const label=rows.length?'Selected total '+money(sum(rows,row=>valueOf(inlineRow(row)))):'';
+ if(output.textContent!==label)output.textContent=label;
+}
 function paintSelection(){
+ paintSelectionTotal();
  const rows=$$('[data-row]',view), count=rows.filter(row=>selected.has(row.dataset.row)).length;
  $('#worksheet-foot').textContent=(count?count+' selected · Press Delete to remove rows · ':'')+rows.length+' rows shown · Click a cell to edit · Right-click a row for more actions';
  for(const control of $$('[data-action="group"],[data-action="add-group"],[data-action="row-actions"],#bulk-status',view))control.disabled=!selected.size;
@@ -478,6 +487,7 @@ function editCell(button){
    button.title=text;button.textContent=text||'—';
    const total=button.closest('[data-row]')?.querySelector('[data-work-total]');
    if(total)total.textContent=money(valueOf(preview));
+   if(selected.has(r.id))paintSelectionTotal();
    if(mode==='shared-offline')inlineSaveFailed=true;
    syncBadge();
    if(!inlineSaveFailed)queueMicrotask(()=>flushInlineEdits());
