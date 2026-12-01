@@ -92,10 +92,8 @@ function groupPaymentLinks(d,g){
  const receipts=d.receipts.filter(r=>r.groupRef===g.id||r===historical||
   (r.kind==='group'&&r.ref===g.id)||(r.kind==='item'&&ids.has(r.ref))||(r.kind==='invoice'&&invoiceIds.has(r.ref)));
  for(const receipt of receipts){
-  if(receipt.kind!=='invoice'||receipt.ref)continue;
-  const linked=d.invoices.filter(i=>i.historical&&i.client===g.client&&i.paidDate===receipt.date&&
-   receipt.label==='Invoice '+i.number&&Math.abs(i.total-receipt.amount)<=.05);
-  if(linked.length===1&&!invoices.includes(linked[0]))invoices.push(linked[0]);
+  const linked=receiptInvoice(receipt,d.invoices);
+  if(linked&&!invoices.includes(linked))invoices.push(linked);
  }
  return {receipts,invoices,historical};
 }
@@ -147,21 +145,87 @@ function editGroupPaidDate(g){
    const current=d.groups.find(x=>x.id===g.id);
    const links=groupPaymentLinks(d,current);
    const receipt=links.receipts.find(r=>r.id===(data.receipt||ordered[0].id));
-   const prior=receipt.date;
-   const invoice=links.invoices.find(i=>receipt.ref===i.id||
-    receipt.kind==='invoice'&&i.paidDate===prior&&receipt.label==='Invoice '+i.number&&Math.abs(i.total-receipt.amount)<=.05);
-   const paidRows=activeGroupRows(current,d).filter(r=>r.status==='Paid');
-   const related=receipt.rowIds||invoice?.rowIds||(receipt.kind==='item'&&receipt.ref?[receipt.ref]:null);
-   for(const row of paidRows)if(related?related.includes(row.id):row.paidDate===prior&&row.historicalPaid)row.paidDate=data.date;
-   if(invoice)invoice.paidDate=data.date;
+   if(!receipt)throw new Error('This payment is no longer available.');
+   updateReceiptPaidDate(d,receipt,data.date,current,links.invoices);
    if(receipt===links.historical)receipt.groupRef=g.id;
-   Object.assign(receipt,{date:data.date,month:data.date.slice(0,7)+'-01',dateQuality:'exact'});
-   current.paidDate=paidRows.map(r=>r.paidDate).filter(Boolean).sort().at(-1)||data.date;
   },'Paid date updated in Revenue.');
  },'Save paid date');
  $('[name=receipt]',dialog)?.addEventListener('change',e=>{
   $('[name=date]',dialog).value=ordered.find(r=>r.id===e.target.value).date;
  });
+}
+function receiptInvoice(receipt,invoices){
+ const candidates=receipt.kind==='invoice'?invoices.filter(i=>receipt.ref?i.id===receipt.ref:
+  i.historical&&i.client===receipt.client&&(i.client||i.sourceClient===receipt.sourceClient)&&i.paidDate===receipt.date&&
+  receipt.label==='Invoice '+i.number&&Math.abs(i.total-receipt.amount)<=.05):[];
+ return candidates.length===1?candidates[0]:null;
+}
+function updateReceiptPaidDate(d,receipt,date,group,invoices=d.invoices){
+ const prior=receipt.date, invoice=receiptInvoice(receipt,invoices);
+ const related=receipt.rowIds||invoice?.rowIds||(receipt.kind==='item'&&receipt.ref?[receipt.ref]:[]);
+ const groupRows=group?activeGroupRows(group,d).filter(r=>r.status==='Paid'):[];
+ const rows=related.length?d.items.filter(r=>related.includes(r.id)&&r.status==='Paid'):
+  groupRows.filter(r=>r.paidDate===prior&&r.historicalPaid);
+ for(const row of rows)if(!row.paidDate||row.paidDate===prior)row.paidDate=date;
+ if(invoice){invoice.paidDate=date;receipt.ref=invoice.id;}
+ if(group)group.paidDate=groupRows.map(r=>r.paidDate).filter(Boolean).sort().at(-1)||date;
+ Object.assign(receipt,{date,month:date.slice(0,7)+'-01',dateQuality:'exact'});
+}
+function rentalRevenuePayment(booking,equipment){
+ if(booking.revenuePaymentHidden||booking.status==='Cancelled'||(booking.payment!=='Paid'&&num(booking.advance)<=0))return null;
+ return {key:'booking:'+booking.id,date:booking.paymentDate||booking.date,client:null,sourceClient:booking.customer,
+  label:equipment.find(e=>e.id===booking.equipment)?.name||'Rental booking',
+  amount:booking.payment==='Paid'?booking.paymentAmount??booking.amount:booking.advance,kind:'rental'};
+}
+function rentalRevenuePayments(){
+ return state.bookings.map(b=>rentalRevenuePayment(b,state.equipment)).filter(Boolean);
+}
+function revenuePaymentAction(key,action){
+ const remove=action==='delete', editDate=action==='date';
+ const rental=key.startsWith('booking:'), id=key.slice(key.indexOf(':')+1);
+ const find=d=>rental?d.bookings.find(b=>b.id===id):d.receipts.find(r=>r.id===id);
+ const record=find(state);
+ const payment=rental&&record?rentalRevenuePayment(record,state.equipment):record;
+ if(!payment)return;
+ const summary='<div class="dialog-note">'+esc(nameFor(payment.client,payment.sourceClient))+' · '+esc(payment.label)+
+  ' · '+money(payment.amount)+' · '+esc(fmtDate(payment.date))+'</div>';
+ modal(remove?'Delete payment?':editDate?'Edit paid date':'Edit payment amount',summary+(remove?'<p>This removes the payment entry from Revenue.</p>':
+  fields(editDate?input('Paid date','date',payment.date,{...dateField,...req}):input('Amount received (₹)','amount',num(payment.amount),{...number,...req}))),async data=>{
+  const amount=remove||editDate?null:worksheetNumber(data.amount);
+  if(!remove&&!editDate&&amount==null)throw new Error('Enter a valid payment amount.');
+  await change(d=>{
+   const current=find(d);
+   if(!current||(rental&&!rentalRevenuePayment(current,d.equipment)))throw new Error('This payment is no longer available.');
+   if(remove){
+    if(rental)current.revenuePaymentHidden=true;
+    else d.receipts.splice(d.receipts.indexOf(current),1);
+   }else if(rental){
+    if(editDate)current.paymentDate=data.date;
+    else if(current.payment==='Paid')current.paymentAmount=round(amount);
+    else{
+     if(amount>num(current.amount))throw new Error('Advance exceeds the agreed amount.');
+     current.advance=round(amount);
+    }
+   }else{
+    const groupId=current.groupRef||(current.kind==='group'?current.ref:current.kind==='item'&&current.ref?d.items.find(r=>r.id===current.ref)?.group:null);
+    let group=d.groups.find(g=>g.id===groupId);
+    if(!group&&!groupId&&current.client&&['deal','project','invoice'].includes(current.kind)){
+     const matches=d.groups.filter(g=>g.client===current.client&&groupPaymentLinks(d,g).historical===current);
+     if(matches.length===1){group=matches[0];current.groupRef=group.id;}
+    }
+    if(editDate)updateReceiptPaidDate(d,current,data.date,group);
+    else{
+     const invoice=receiptInvoice(current,d.invoices);
+     if(invoice)current.ref=invoice.id;
+     current.amount=round(amount);
+    }
+   }
+   if(editDate){
+    openMonths.add(data.date.slice(0,7));
+    if(year)year=data.date.slice(0,4);
+   }
+  },remove?'Payment deleted from Revenue.':editDate?'Paid date updated.':'Payment amount updated.');
+ },remove?'Delete payment':editDate?'Save paid date':'Save amount');
 }
 function dateStatus(n){
  if(n.status==='Completed')return 'Completed';
@@ -198,11 +262,8 @@ function editNotice(n){
  });
 }
 function revenue(){
- const rentalPaid=state.bookings.filter(b=>b.status!=='Cancelled' && (b.payment==='Paid'||num(b.advance)>0)).map(b=>({
-  date:b.paymentDate||b.date,client:null,sourceClient:b.customer,label:state.equipment.find(e=>e.id===b.equipment)?.name||'Rental booking',
-  amount:b.payment==='Paid'?b.amount:b.advance,kind:'rental'
- }));
- const all=[...state.receipts,...rentalPaid];
+ const rentalPaid=rentalRevenuePayments();
+ const all=[...state.receipts.map(r=>({...r,key:'receipt:'+r.id})),...rentalPaid];
  const monthKey=r=>/^\d{4}-(0[1-9]|1[0-2])/.exec(String(r.month||r.date||''))?.[0]||'Undated';
  const visible=all.filter(r=>(!year||monthKey(r).startsWith(year))&&(!revenueClient||r.client===revenueClient));
  const rows=state.items.filter(r=>(!year||String(r.date).startsWith(year))&&(!revenueClient||r.client===revenueClient));
@@ -226,7 +287,8 @@ function revenue(){
   metric('Rentals cash received',money(rentalReceived),'box','blue')+metric('Combined cash received',money(serviceReceived+rentalReceived),'bars','green')+'</div>'+
   panel('Payments by month',months.size?'<div class="months">'+[...months].map(([month,records])=>'<details data-month="'+esc(month)+'"'+(openMonths.has(month)?' open':'')+'><summary>'+esc(title(month))+
   ' <small>'+records.length+' payments</small><strong>'+money(sum(records,r=>r.amount))+'</strong></summary>'+
-  table(['Payment date','Client','Payment or service','Amount'],records.map(r=>[esc(fmtDate(r.date)),esc(nameFor(r.client,r.sourceClient)),esc(r.label)+(r.dateQuality&&r.dateQuality!=='exact'?' <small class="muted">· '+esc(r.dateQuality)+'</small>':''),money(r.amount)]))+'</details>').join('')+'</div>':empty('No payments match these filters.'))+
+  table(['Payment date','Client','Payment or service','Amount','Actions'],records.map(r=>[esc(fmtDate(r.date)),esc(nameFor(r.client,r.sourceClient)),esc(r.label)+(r.dateQuality&&r.dateQuality!=='exact'?' <small class="muted">· '+esc(r.dateQuality)+'</small>':''),money(r.amount),
+   '<div class="actions">'+button('Edit paid date','revenue-paid-date','','',r.key)+button('Edit amount','revenue-payment-amount','','',r.key)+button('Delete','revenue-delete-payment','danger','',r.key)+'</div>']))+'</details>').join('')+'</div>':empty('No payments match these filters.'))+
   panel('Project deals',projectDeals.length?table(['Project','Client','Agreement date','Agreed value'],projectDeals.map(g=>[esc(g.name),esc(nameFor(g.client)),esc(fmtDate(g.dealDate)),money(g.deal)])):empty('No project deals match these filters.'));
 }
 const bookingExpenses=b=>num(b.fuel)+num(b.transport)+num(b.other);
@@ -272,7 +334,7 @@ function rentals(){
  return heading('Rentals','Manage equipment, bookings, payments and gig expenses.',button('Add equipment','equipment-new','','plus')+button('New booking','booking-new','primary','plus'))+
   '<div class="metrics rental-metrics">'+metric('Equipment items',state.equipment.length,'box')+
    metric('Active bookings',state.bookings.filter(b=>['Pending','Booked'].includes(b.status)).length,'clock','blue')+
-   metric('Rental cash received',money(sum(state.bookings.filter(b=>b.status!=='Cancelled'),b=>b.payment==='Paid'?b.amount:b.advance)),'cash','green')+
+   metric('Rental cash received',money(sum(rentalRevenuePayments(),r=>r.amount)),'cash','green')+
    metric('Gig expenses',money(sum(state.bookings,bookingExpenses)),'bars','gold')+
    metric('Expected turnover',money(sum(incoming,b=>b.amount)),'bars','blue')+
    metric('Expected net profit',money(sum(incoming,b=>num(b.amount)-bookingExpenses(b))),'cash','green')+'</div>'+
@@ -310,6 +372,8 @@ function editBooking(b){
    if(!b){d.bookings.push({id:id(),...data});return;}
    const current=d.bookings.find(x=>x.id===b.id);
    if(bookingDuration(current)!==bookingDuration(data))delete current.notificationMessage;
+   if(current.payment!==data.payment)delete current.paymentAmount;
+   if(current.payment!==data.payment||num(current.advance)!==data.advance||data.payment==='Paid'&&num(current.amount)!==data.amount)delete current.revenuePaymentHidden;
    Object.assign(current,data);
   },'Booking saved.');
  },'Save booking',true);
