@@ -41,7 +41,9 @@ jobs:
         run: |
           $assets = @('release/MeowSheet-Update.json')
           if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
-          $notes = git for-each-ref '--format=%(contents)' "refs/tags/$env:GITHUB_REF_NAME"
+          $ref = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:GITHUB_REF_NAME" --jq '.object' | ConvertFrom-Json
+          if ($LASTEXITCODE -or $ref.type -ne 'tag') { throw 'Publish releases from an annotated tag.' }
+          $notes = gh api "repos/$env:GITHUB_REPOSITORY/git/tags/$($ref.sha)" --jq '.message'
           if ($LASTEXITCODE -or !$notes) { throw 'The release tag must contain release notes.' }
           $notes | Set-Content -LiteralPath 'release/notes.md' -Encoding utf8
           gh release create "$env:GITHUB_REF_NAME" @assets --verify-tag --notes-file 'release/notes.md' --title "MeowSheet Desktop $env:GITHUB_REF_NAME"
