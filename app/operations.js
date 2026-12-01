@@ -265,6 +265,7 @@ function rentals(){
    metric('Active bookings',state.bookings.filter(b=>['Pending','Booked'].includes(b.status)).length,'clock','blue')+
    metric('Rental cash received',money(sum(state.bookings.filter(b=>b.status!=='Cancelled'),b=>b.payment==='Paid'?b.amount:b.advance)),'cash','green')+
    metric('Gig expenses',money(sum(state.bookings,bookingExpenses)),'bars','gold')+
+   metric('Expected turnover',money(sum(incoming,b=>b.amount)),'bars','blue')+
    metric('Expected net profit',money(sum(incoming,b=>num(b.amount)-bookingExpenses(b))),'cash','green')+'</div>'+
   panel('Bookings',state.bookings.length?table(['Event date','Customer','Equipment','Venue','Booking','Payment','Agreed','Advance','Expenses','Net','WhatsApp',''],state.bookings.map(b=>{
    const exp=bookingExpenses(b), message=bookingMessage(b,state.equipment);
