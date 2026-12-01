@@ -4,7 +4,7 @@ A separate Windows desktop worksheet for client work, projects, revenue, rentals
 
 ## Open and update
 
-Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.4/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.5/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 MeowSheet checks GitHub on startup and shows release notes in the app when it finds an update. You can also open **Settings → Desktop updates → Check for updates**. Select **Update** to download, then **Sync and restart** to finish saving the local workspace and reopen MeowSheet. The launcher and local database stay in place across app-version updates.
 

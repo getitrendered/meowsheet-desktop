@@ -25,7 +25,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Updater test failed' }
           node build/release.cjs
       - name: Build the native Windows launcher
-        if: github.ref_name == 'v1.0.4'
+        if: github.ref_name == 'v1.0.5'
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://raw.githubusercontent.com/nodejs/node/v24.16.0/LICENSE' -OutFile 'release/Node-LICENSE.txt'

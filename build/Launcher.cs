@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.Versioning;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,6 +19,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("MeowSheet Studio")]
 [assembly: AssemblyProduct("MeowSheet Studio")]
 [assembly: AssemblyVersion("1.0.0.0")]
+[assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 internal static class Launcher
 {
@@ -159,6 +161,8 @@ internal sealed class DesktopWindow : Form
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     internal DesktopWindow(Uri origin, string key, string profile)
     {
@@ -166,6 +170,8 @@ internal sealed class DesktopWindow : Form
         this.key = key;
         this.profile = profile;
         Text = "MeowSheet";
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         notifications.Icon = Icon;
         notifications.Text = "MeowSheet";
@@ -193,6 +199,16 @@ internal sealed class DesktopWindow : Form
         DwmSetWindowAttribute(Handle, 20, ref light, sizeof(int));
         DwmSetWindowAttribute(Handle, 35, ref background, sizeof(int));
         DwmSetWindowAttribute(Handle, 36, ref text, sizeof(int));
+    }
+
+    protected override void OnLoad(EventArgs args)
+    {
+        base.OnLoad(args);
+        var area = Screen.FromControl(this).WorkingArea;
+        if (Width <= area.Width && Height <= area.Height) return;
+        var width = Math.Min(Width, area.Width);
+        var height = Math.Min(Height, area.Height);
+        Bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) / 2, width, height);
     }
 
     private async void Open(object sender, EventArgs args)
@@ -234,7 +250,12 @@ internal sealed class DesktopWindow : Form
     private async void CheckBackground(object sender, EventArgs args)
     {
         if (web.CoreWebView2 == null || IsDisposed) return;
-        try { await web.CoreWebView2.ExecuteScriptAsync("window.checkDesktopBackground && window.checkDesktopBackground()"); }
+        var isBackground = !Visible || WindowState == FormWindowState.Minimized || GetForegroundWindow() != Handle;
+        try
+        {
+            await web.CoreWebView2.ExecuteScriptAsync("window.checkDesktopBackground && window.checkDesktopBackground(" +
+                (isBackground ? "true" : "false") + ")");
+        }
         catch (InvalidOperationException) { }
     }
 
@@ -358,6 +379,8 @@ internal sealed class StickerWindow : Form
     internal StickerWindow(CoreWebView2Environment environment, Uri url)
     {
         Text = "MeowSheet Cat Reaction Ping";
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -371,6 +394,7 @@ internal sealed class StickerWindow : Form
         dismiss.Tick += (sender, args) => Close();
         Shown += async (sender, args) =>
         {
+            Location = new Point(workArea.Right - Width - 18, workArea.Bottom - Height - 18);
             dismiss.Start();
             try
             {

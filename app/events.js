@@ -67,7 +67,7 @@ async function previewCat(desktop){
  await api('/api/reactions/test','POST',{sticker:chosenReaction,desktop});
  dialog.close();await checkReactionPings();
 }
-async function checkReactionPings(){
+async function checkReactionPings(windowInBackground=false){
  if(reactionBusy)return;
  reactionBusy=true;
  try{
@@ -76,7 +76,7 @@ async function checkReactionPings(){
   const library=reactionLibrary||await api('/api/reactions');
   const sticker=library.stickers.find(item=>item.id===ping.sticker);
   if(!sticker)return;
-  if(window.chrome?.webview&&(ping.desktop||document.visibilityState!=='visible'||!document.hasFocus())){
+  if(window.chrome?.webview&&(ping.desktop||windowInBackground||document.visibilityState!=='visible'||!document.hasFocus())){
    window.chrome.webview.postMessage(['reaction',sticker.id,''].join('\n'));
    return;
   }
@@ -88,7 +88,7 @@ async function checkReactionPings(){
   reactionTimer=setTimeout(()=>banner.classList.remove('visible'),6500);
  }catch{}finally{reactionBusy=false;}
 }
-window.checkDesktopBackground=()=>{checkReminderAlerts();checkReactionPings();};
+window.checkDesktopBackground=windowInBackground=>{checkReminderAlerts();checkReactionPings(windowInBackground);};
 function nativeNotification(kind,title,body){
  window.chrome?.webview?.postMessage([kind,title,body].join('\n'));
 }
