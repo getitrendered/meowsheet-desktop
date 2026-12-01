@@ -54,6 +54,7 @@ const panel=(title,body,extra='')=>'<section class="panel content-gap"><div clas
 
 let state, revision=0, mode='local', page='Worksheet', clientId='', filter='', query='';
 let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Set(), lastSelected='';
+let rowDrag=null;
 let saving=false, syncing=false, reachable=true, toastTimer, pendingRemote=false, lastSharedSync=null;
 let drafts=24;
 const viewHistory=[];
@@ -89,7 +90,7 @@ async function load(force=false){
   if(saving||(next.mode===mode&&next.version<revision))return;
   reachable=true;
   if(force || next.version!==revision || next.mode!==mode){
-   if(!force && (dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
+   if(!force && (rowDrag || dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
      document.activeElement?.id==='worksheet-search')){
     pendingRemote=true;syncBadge();return;
    }
@@ -282,7 +283,7 @@ async function createDraftRow(row,next){
 function rowHtml(r){
  const field=(name,value,kind='')=>'<button type="button" class="cell '+kind+'" data-action="cell" data-id="'+esc(r.id)+'" data-field="'+name+'" title="'+esc(value)+'">'+esc(value||'—')+'</button>';
  return '<tr data-row="'+esc(r.id)+'" class="'+(selected.has(r.id)?'selected':'')+'"><td><input type="checkbox" aria-label="Select row '+esc(r.serial)+'" data-select="'+esc(r.id)+'"'+(selected.has(r.id)?' checked':'')+'></td><td class="serial">'+
-  '<button type="button" class="row-number" aria-label="Select row '+esc(r.serial)+' by number" title="Select row · Shift-click for a range · Ctrl-click to toggle">'+esc(r.serial)+'</button></td>'+
+  '<button type="button" class="row-number" aria-label="Select row '+esc(r.serial)+' by number" title="Drag or Shift-click for a range · Ctrl-click to toggle">'+esc(r.serial)+'</button></td>'+
   '<td>'+field('date',fmtDate(r.date))+'</td><td>'+field('service',r.service,'service')+'</td><td class="num">'+field('qty',String(r.qty??''))+'</td><td class="num">'+field('rate',r.rate==null?'':num(r.rate) || r.rate)+'</td><td class="num">'+money(valueOf(r))+'</td><td><button type="button" class="chip '+esc(r.status.toLowerCase())+'" data-action="cell" data-field="status" data-id="'+esc(r.id)+'"><i></i>'+esc(r.status)+'</button></td><td class="num">'+field('advance',money(r.advance))+'</td><td>'+field('remarks',r.remarks)+'</td></tr>';
 }
 function activeGroupRows(g,source=state){return source.items.filter(r=>r.group===g.id&&r.status!=='Discarded');}

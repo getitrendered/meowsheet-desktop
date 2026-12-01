@@ -343,6 +343,76 @@ function selectWorksheetRow(id,{range=false,add=false,checked,focus}={}){
  paintSelection();
  if(focus)$$('[data-row]',view).find(row=>row.dataset.row===id)?.querySelector(focus)?.focus({preventScroll:true});
 }
+let suppressDragClick=false;
+document.addEventListener('pointerdown',e=>{
+ suppressDragClick=false;
+ if(e.button!==0||e.pointerType!=='mouse'||e.shiftKey||dialog.open)return;
+ const row=e.target.closest('.worksheet [data-row]');
+ if(!row||e.target.closest('.inline-cell'))return;
+ rowDrag={row,grid:row.closest('.grid-scroll'),id:e.pointerId,startY:e.clientY,y:e.clientY,
+  add:e.ctrlKey||e.metaKey,frame:0};
+},true);
+function paintDraggedRows(drag){
+ if(!drag.row.isConnected)return;
+ const bounds=drag.grid.getBoundingClientRect();
+ const top=drag.grid.querySelector('thead').getBoundingClientRect().bottom;
+ const bottom=bounds.bottom;
+ const edge=Math.min(36,(bottom-top)/3);
+ const speed=drag.y<top+edge?drag.y-top-edge:Math.max(0,drag.y-bottom+edge);
+ const scrollTop=drag.grid.scrollTop;
+ drag.grid.scrollTop+=Math.sign(speed)*Math.min(24,Math.ceil(Math.abs(speed)/2));
+ const y=Math.max(top,Math.min(drag.y,bottom-1));
+ let first=0, last=drag.rows.length-1;
+ while(first<last){
+  const middle=Math.floor((first+last)/2);
+  if(drag.rows[middle].getBoundingClientRect().bottom<=y)first=middle+1;
+  else last=middle;
+ }
+ if(drag.end!==first){
+  drag.end=first;
+  selected=new Set(drag.base);
+  const start=Math.min(drag.anchor,first), end=Math.max(drag.anchor,first);
+  for(let i=start;i<=end;i++)selected.add(drag.rows[i].dataset.row);
+  paintSelection();
+ }
+ if(drag.grid.scrollTop!==scrollTop)drag.frame=requestAnimationFrame(()=>paintDraggedRows(drag));
+ else drag.frame=0;
+}
+document.addEventListener('pointermove',e=>{
+ const drag=rowDrag;
+ if(!drag||e.pointerId!==drag.id||!drag.row.isConnected)return;
+ drag.y=e.clientY;
+ if(!drag.rows){
+  if(Math.abs(drag.y-drag.startY)<5)return;
+  drag.rows=$$('[data-row]',drag.grid);
+  drag.anchor=drag.rows.indexOf(drag.row);
+  drag.base=drag.add?new Set(selected):[];
+  lastSelected=drag.row.dataset.row;
+  drag.grid.setPointerCapture(e.pointerId);
+ }
+ if(!drag.frame)drag.frame=requestAnimationFrame(()=>paintDraggedRows(drag));
+});
+function finishRowDrag(e){
+ if(!rowDrag||(e.pointerId!==undefined&&e.pointerId!==rowDrag.id))return;
+ const drag=rowDrag;
+ rowDrag=null;
+ if(!drag.rows)return;
+ cancelAnimationFrame(drag.frame);
+ if(e.type==='pointerup'){
+  drag.y=e.clientY;
+  paintDraggedRows(drag);
+  cancelAnimationFrame(drag.frame);
+  suppressDragClick=true;
+ }
+}
+document.addEventListener('pointerup',finishRowDrag);
+document.addEventListener('pointercancel',finishRowDrag);
+window.addEventListener('blur',finishRowDrag);
+document.addEventListener('click',e=>{
+ if(!suppressDragClick||e.detail===0)return;
+ suppressDragClick=false;
+ e.preventDefault();e.stopImmediatePropagation();
+},true);
 view.addEventListener('click',e=>{
  const row=e.target.closest('[data-row]');
  const add=e.ctrlKey||e.metaKey;
