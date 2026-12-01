@@ -108,7 +108,7 @@ async function restoreBackup(id){
  modal('Restore workspace backup?',
   '<p>Restore the '+esc(backupTitle(backup))+' snapshot? This replaces '+(mode==='shared'?'the shared workspace for both PCs':'this local workspace')+
   ', including worksheet rows, revenue, invoices and settings. MeowSheet will make a backup of the current state first.</p>',async()=>{
-   if(saving)throw new Error('Wait for the current edit to finish.');
+   if(saving||inlineEdits.size)throw new Error('Finish saving your worksheet edits before restoring a backup.');
    await api('/api/backups/restore','POST',{id,version:revision,mode});
    businessDirty=false;
    await load(true);
@@ -186,7 +186,7 @@ async function installDesktopUpdate(){
 }
 async function restartDesktopUpdate(_,control){
  const status=$('.error-text',dialog);
- if(saving||businessDirty){status.textContent='Finish saving your edits, then open Desktop updates again.';return;}
+ if(saving||businessDirty||inlineEdits.size){status.textContent='Finish saving your edits, then open Desktop updates again.';return;}
  control.disabled=true;updateBusy=true;
  try{
   await load();

@@ -56,6 +56,8 @@ let state, revision=0, mode='local', page='Worksheet', clientId='', filter='', q
 let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Set(), lastSelected='';
 let rowDrag=null;
 let saving=false, syncing=false, reachable=true, toastTimer, pendingRemote=false, lastSharedSync=null;
+const inlineEdits=new Map();
+let inlineSaveFailed=false, inlineConflict=false, inlineNeedsPaint=false;
 let drafts=24;
 const viewHistory=[];
 const navigation=[['Worksheet','grid'],['Notice Board','notice'],['Groups','layers'],['Revenue','bars'],
@@ -72,10 +74,10 @@ function syncBadge(){
  const time=lastSharedSync?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
  const shared=mode.startsWith('shared');
  s.innerHTML=icon('refresh')+'<span><strong>Sync now</strong><small>'+esc(syncing?'Syncing…':saving?'Saving…':
-  !shared?'Connect to Supabase':mode==='shared-offline'||!reachable?'Shared · offline':
+  inlineEdits.size?'Edits waiting to save':!shared?'Connect to Supabase':mode==='shared-offline'||!reachable?'Shared · offline':
   pendingRemote?'Changes available':time?'Synced · '+time:'Shared workspace')+'</small></span>';
  s.classList.toggle('error',!reachable||pendingRemote||mode==='shared-offline');
- s.title=shared?'Pull the latest saved worksheet from Supabase.':'Set up shared worksheet sync.';
+ s.title=inlineEdits.size?'Retry saving worksheet edits.':shared?'Pull the latest saved worksheet from Supabase.':'Set up shared worksheet sync.';
 }
 async function api(url,method='GET',payload){
  const r=await fetch(url,{method,headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});
@@ -83,20 +85,20 @@ async function api(url,method='GET',payload){
  if(!r.ok){const error=new Error(data.error||'Workspace request failed.');error.status=r.status;throw error;}
  return data;
 }
-async function load(force=false){
+async function load(force=false,{paint=true}={}){
  if(saving)return;
  try {
   const next=await api('/api/workspace');
   if(saving||(next.mode===mode&&next.version<revision))return;
   reachable=true;
-  if(force || next.version!==revision || next.mode!==mode){
-   if(!force && (rowDrag || dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
+  if(force || inlineNeedsPaint || next.version!==revision || next.mode!==mode){
+   if(!force && (inlineEdits.size || rowDrag || dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
      document.activeElement?.id==='worksheet-search')){
     pendingRemote=true;syncBadge();return;
    }
    state=next.state;revision=next.version;mode=next.mode;pendingRemote=false;
    if(!state.clients.some(c=>c.id===clientId))clientId=state.clients[0]?.id||'';
-   render(true);
+   if(paint){inlineNeedsPaint=false;render(true);}
   }
   if(next.mode==='shared')lastSharedSync=new Date();
   if(next.mode==='local')lastSharedSync=null;
@@ -108,21 +110,34 @@ async function load(force=false){
  }
  syncBadge();
 }
-async function change(update,message){
+async function change(update,message,{paint=true,rebase}={}){
  if(saving)throw new Error('A save is already in progress.');
  if(mode==='shared-offline')throw new Error('Shared workspace is offline. Reconnect before saving changes.');
- const next=structuredClone(state);
+ let next=structuredClone(state);
  update(next);
  saving=true;syncBadge();
  try {
-  const reply=await api('/api/workspace','PUT',{version:revision,state:next,mode});
+  let reply;
+  try{reply=await api('/api/workspace','PUT',{version:revision,state:next,mode});}
+  catch(error){
+   if(!rebase||error.status!==409)throw error;
+   const latest=await api('/api/workspace');
+   if(latest.mode!==mode)throw error;
+   next=latest.state;
+   rebase(next);
+   reply=await api('/api/workspace','PUT',{version:latest.version,state:next,mode});
+  }
   if(mode==='shared')lastSharedSync=new Date();
-  state=next;revision=reply.version;reachable=true;pendingRemote=false;render(true);
+  state=next;revision=reply.version;reachable=true;pendingRemote=false;
+  if(paint)render(true);
   if(message)notify(message);
  } catch(error){
   if(error.status===409)pendingRemote=true;else reachable=false;
   throw error;
- } finally{saving=false;syncBadge();}
+ } finally{
+  saving=false;syncBadge();
+  if(paint&&inlineEdits.size&&!inlineSaveFailed)queueMicrotask(()=>flushInlineEdits());
+ }
 }
 function render(keep=false){
  const oldTop=keep?$('.grid-scroll',view)?.scrollTop ?? 0:0;
@@ -215,7 +230,7 @@ function paintWorksheet(){
   const members=buckets.get(g.id), closed=folded.has(g.id), active=activeGroupRows(g);
   const completed=active.filter(accepted).length, paid=active.filter(r=>r.status==='Paid').length;
   return '<tr class="group-row" data-sheet-group="'+esc(g.id)+'" tabindex="-1"><td colspan="10"><div class="group-head">'+button(closed?'Expand':'Collapse','fold','icon',closed?'chevron':'down',g.id)+
-   '<strong>'+esc(g.name)+'</strong><small>'+completed+'/'+active.length+' complete · '+(g.deal==null?'Total ':'Agreed ')+money(groupValue(g))+'</small><div class="actions">'+
+   '<strong>'+esc(g.name)+'</strong><small>'+completed+'/'+active.length+' complete · '+(g.deal==null?'Total ':'Agreed ')+'<span data-group-amount>'+money(groupValue(g))+'</span></small><div class="actions">'+
    button('Select all','select-group','','',g.id)+button('Create invoice','invoice','tinted','',g.id,!active.length)+
    button('Mark sent','group-sent','','',g.id,completed===active.length)+button('Mark paid','group-paid','','',g.id,paid===active.length)+groupStatusControl(g,active.length&&paid<active.length)+
    button(g.deal==null?'Group deal':'Edit deal','deal','','',g.id,!active.length)+button('Paid date','group-paid-date','','',g.id,!paid)+
@@ -281,10 +296,11 @@ async function createDraftRow(row,next){
  }finally{delete row.dataset.saving;}
 }
 function rowHtml(r){
+ r=inlineRow(r);
  const field=(name,value,kind='')=>'<button type="button" class="cell '+kind+'" data-action="cell" data-id="'+esc(r.id)+'" data-field="'+name+'" title="'+esc(value)+'">'+esc(value||'—')+'</button>';
  return '<tr data-row="'+esc(r.id)+'" class="'+(selected.has(r.id)?'selected':'')+'"><td><input type="checkbox" aria-label="Select row '+esc(r.serial)+'" data-select="'+esc(r.id)+'"'+(selected.has(r.id)?' checked':'')+'></td><td class="serial">'+
   '<button type="button" class="row-number" aria-label="Select row '+esc(r.serial)+' by number" title="Drag or Shift-click for a range · Ctrl-click to toggle">'+esc(r.serial)+'</button></td>'+
-  '<td>'+field('date',fmtDate(r.date))+'</td><td>'+field('service',r.service,'service')+'</td><td class="num">'+field('qty',String(r.qty??''))+'</td><td class="num">'+field('rate',r.rate==null?'':num(r.rate) || r.rate)+'</td><td class="num">'+money(valueOf(r))+'</td><td><button type="button" class="chip '+esc(r.status.toLowerCase())+'" data-action="cell" data-field="status" data-id="'+esc(r.id)+'"><i></i>'+esc(r.status)+'</button></td><td class="num">'+field('advance',money(r.advance))+'</td><td>'+field('remarks',r.remarks)+'</td></tr>';
+  '<td>'+field('date',fmtDate(r.date))+'</td><td>'+field('service',r.service,'service')+'</td><td class="num">'+field('qty',String(r.qty??''))+'</td><td class="num">'+field('rate',r.rate==null?'':num(r.rate) || r.rate)+'</td><td class="num" data-work-total>'+money(valueOf(r))+'</td><td><button type="button" class="chip '+esc(r.status.toLowerCase())+'" data-action="cell" data-field="status" data-id="'+esc(r.id)+'"><i></i>'+esc(r.status)+'</button></td><td class="num">'+field('advance',money(r.advance))+'</td><td>'+field('remarks',r.remarks)+'</td></tr>';
 }
 function activeGroupRows(g,source=state){return source.items.filter(r=>r.group===g.id&&r.status!=='Discarded');}
 function effective(r,source=state){
@@ -366,12 +382,69 @@ function addRow(where='',reference='',group=null){
 const editable={date:['Date',dateField],service:['Service provided',{}],qty:['Quantity',number],rate:['Rate (₹)',number],advance:['Advance (₹)',number],remarks:['Remarks',{type:'textarea'}],status:['Status',{list:statuses}]};
 function storeCell(d,rowId,field,value){
  const row=d.items.find(x=>x.id===rowId);
- row[field]=['qty','rate','advance'].includes(field)?num(value):value.trim();
+ applyCellValue(row,field,value);
  if(field==='qty'||field==='rate'){
-  row.quoted=round(num(row.qty)*num(row.rate));row.effective=null;
   const group=d.groups.find(g=>g.id===row.group);
   if(group?.deal!=null)group.modified=true;
  }
+}
+function applyCellValue(row,field,value){
+ row[field]=['qty','rate','advance'].includes(field)?num(value):value.trim();
+ if(field==='qty'||field==='rate'){
+  row.quoted=round(num(row.qty)*num(row.rate));row.effective=null;
+ }
+}
+function inlineRow(row){
+ for(const edit of inlineEdits.values()){
+  if(edit.id!==row.id)continue;
+  row={...row};applyCellValue(row,edit.field,edit.value);
+ }
+ return row;
+}
+function inlineCellText(field,value){
+ return field==='advance'?money(value):String(value??'');
+}
+async function flushInlineEdits(overwrite=false){
+ if(saving||!inlineEdits.size)return false;
+ const batch=new Map(inlineEdits);
+ const apply=workspace=>{
+  for(const edit of batch.values()){
+   const row=workspace.items.find(item=>item.id===edit.id);
+   if(!row){inlineConflict=true;throw new Error('A row was removed. Use Sync now to review your pending edits.');}
+   if(!overwrite&&row[edit.field]!==edit.base&&row[edit.field]!==edit.value){
+    inlineConflict=true;
+    throw new Error('A teammate changed the same cell. Use Sync now to review your pending edits.');
+   }
+   storeCell(workspace,edit.id,edit.field,edit.value);
+  }
+ };
+ inlineSaveFailed=false;
+ try{
+  if(mode==='shared-offline'){
+   await load(true,{paint:false});
+   if(mode!=='shared')throw new Error('Supabase is offline. Click Sync now to retry.');
+  }
+  await change(apply,undefined,{paint:false,rebase:apply});
+  for(const [key,edit] of batch){
+   const current=inlineEdits.get(key);
+   if(current===edit)inlineEdits.delete(key);
+   else if(current)current.base=edit.value;
+  }
+  inlineConflict=false;
+  const groupIds=new Set([...batch.values()].map(edit=>edit.group).filter(Boolean));
+  for(const header of $$('[data-sheet-group]',view)){
+   if(!groupIds.has(header.dataset.sheetGroup))continue;
+   const group=state.groups.find(g=>g.id===header.dataset.sheetGroup);
+   if(group)$('[data-group-amount]',header).textContent=money(groupValue(group));
+  }
+  if(inlineEdits.size)return flushInlineEdits();
+  inlineNeedsPaint=true;
+  return true;
+ }catch(error){
+  inlineSaveFailed=true;
+  notify(error.status===409?'Worksheet changed during saving. Click Sync now to retry.':error.message+' Your edits remain visible.');
+  return false;
+ }finally{syncBadge();}
 }
 function editCell(button){
  const r=state.items.find(x=>x.id===button.dataset.id), field=button.dataset.field, [label,opts]=editable[field];
@@ -381,11 +454,11 @@ function editCell(button){
   editor.dataset.edit=field;
   editor.setAttribute('aria-label',label);
   if(opts.type==='number')editor.inputMode='decimal';
-  editor.value=r[field]??'';
+  editor.value=inlineRow(r)[field]??'';
   const initial=editor.value;
   button.replaceWith(editor);editor.focus();editor.select();
   let finished=false;
-  async function commit(){
+  function commit(){
    if(finished)return;
    finished=true;
    const value=editor.value.trim();
@@ -396,8 +469,18 @@ function editCell(button){
    }
    const saved=opts.type==='number'?worksheetNumber(value):value;
    if(saved==null){notify('Enter a valid '+label.toLowerCase()+'.');return;}
-   try{await change(d=>storeCell(d,r.id,field,saved),'Cell updated.');}
-   catch(error){notify(error.message);}
+   const key=r.id+':'+field;
+   const previous=inlineEdits.get(key);
+   const base=previous?previous.base:state.items.find(item=>item.id===r.id)?.[field];
+   inlineEdits.set(key,{id:r.id,field,value:saved,base,group:r.group});
+   const preview=inlineRow(state.items.find(item=>item.id===r.id)??r);
+   const text=inlineCellText(field,preview[field]);
+   button.title=text;button.textContent=text||'—';
+   const total=button.closest('[data-row]')?.querySelector('[data-work-total]');
+   if(total)total.textContent=money(valueOf(preview));
+   if(mode==='shared-offline')inlineSaveFailed=true;
+   syncBadge();
+   if(!inlineSaveFailed)queueMicrotask(()=>flushInlineEdits());
   }
   editor.addEventListener('blur',commit);
   editor.addEventListener('keydown',e=>{

@@ -49,7 +49,7 @@ async function teamDialog(){
 }
 async function pairAction(action){
  try{
-  if(action==='join'&&(saving||businessDirty))throw new Error('Finish saving your changes before joining.');
+  if(action==='join'&&(saving||businessDirty||inlineEdits.size))throw new Error('Finish saving your changes before joining.');
   const code=action==='join'?$('[name=pairing]',dialog).value.trim().toLowerCase():undefined;
   await api('/api/team','POST',{action,code});
   if(action==='join'){await load(true);notify('Shared worksheet connected.');}
@@ -60,7 +60,7 @@ async function copyWorkspaceCode(){
  const team=await api('/api/team');
  if(!team.code)return;
  if(!team.shared){
-  if(saving||businessDirty)throw new Error('Finish saving your changes before sharing.');
+  if(saving||businessDirty||inlineEdits.size)throw new Error('Finish saving your changes before sharing.');
   await api('/api/team','POST',{action:'initialize'});
   await load(true);
  }
@@ -69,7 +69,7 @@ async function copyWorkspaceCode(){
  notify('Workspace code copied.');
 }
 function changeShared(action){
- if(saving){notify('Wait for the current edit to save.');return;}
+ if(saving||inlineEdits.size){notify('Finish saving your worksheet edits before switching workspaces.');return;}
  const heading=action==='initialize'?'Share this PC’s worksheet?':action==='connect'?'Open shared worksheet?':'Switch to the local worksheet?';
  const explanation=action==='initialize'?'Upload this PC’s current worksheet as the starting copy for both PCs.':
   action==='connect'?'Open the owner’s shared worksheet. This PC’s local worksheet stays available.':'Return to the original worksheet stored on this PC.';
@@ -82,6 +82,20 @@ function changeShared(action){
 async function syncWorkspace(){
  if(saving||syncing)return;
  if(businessDirty){notify('Save business settings before syncing.');return;}
+ if(inlineEdits.size){
+  if(inlineConflict){
+   modal('Review pending edits','<p>A teammate changed or removed a row you edited. Keeping your edits replaces their value in any affected cell that still exists.</p>'+
+    '<div class="actions content-gap">'+button('Discard pending edits','discard-inline-edits','danger')+'</div>',async()=>{
+    if(!await flushInlineEdits(true))throw new Error('Your edits are still pending.');
+    notify('Worksheet edits saved.');
+   },'Keep my edits');
+   return;
+  }
+  syncing=true;syncBadge();
+  try{if(await flushInlineEdits())notify('Worksheet edits saved.');}
+  finally{syncing=false;syncBadge();}
+  return;
+ }
  if(!mode.startsWith('shared'))return teamDialog();
  syncing=true;
  syncBadge();
@@ -230,6 +244,11 @@ const actionHandlers={
  'check-updates':checkForDesktopUpdate,'install-update':installDesktopUpdate,
  'restart-update':restartDesktopUpdate,
  'sync-now':syncWorkspace,
+ 'discard-inline-edits':async()=>{
+  if(saving)return;
+  inlineEdits.clear();inlineSaveFailed=false;inlineConflict=false;dialog.close();
+  render(true);await load(true);
+ },
  'full-window':()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
  'cat-ping':showReactionPicker,
  team:teamDialog,'generate-pair':()=>pairAction('generate'),'use-pair':()=>pairAction('join'),
@@ -460,7 +479,7 @@ view.addEventListener('submit',async e=>{
  }
  catch(error){notify(error.message);}
 });
-dialog.addEventListener('close',()=>{if(pendingRemote)load(true);});
+dialog.addEventListener('close',()=>{if(pendingRemote&&!inlineEdits.size)load(true);});
 dialog.addEventListener('cancel',e=>{if(updateBusy)e.preventDefault();});
 load(true);
 setTimeout(()=>checkForDesktopUpdate(),2600);
