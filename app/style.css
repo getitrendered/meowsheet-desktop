@@ -143,6 +143,9 @@ dialog::backdrop{background:#10251a59;backdrop-filter:none}
 .booking-dialog{overflow:hidden}.booking-dialog form{display:flex;flex-direction:column;max-height:calc(100dvh - 40px)}
 .booking-dialog .dialog-body{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .booking-dialog .dialog-head,.booking-dialog .form-actions{flex:none}
+.rental-metrics{grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
+.button.booking-unnotified{background:#fff1f0;border-color:#f0c4c0;color:#a12821}
+.button.booking-notified{background:#e6f5eb;border-color:#bce2c9;color:#17643e}
 .notice-section{margin-bottom:23px}
 .notice-section h2{display:flex;align-items:center;gap:8px;color:#2f5140}
 .notice-section h2 small{padding:2px 6px;border-radius:10px;background:#e6efe8;font-size:10px}

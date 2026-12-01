@@ -240,6 +240,7 @@ const actionHandlers={
  'notice-delete':key=>modal('Delete reminder?','<p>This will remove the reminder from this local workspace.</p>',()=>change(d=>d.notices=d.notices.filter(n=>n.id!==key),'Reminder deleted.'),'Delete reminder'),
  'equipment-new':()=>editEquipment(),'equipment-edit':key=>editEquipment(findRecord(state.equipment,key)),
  'booking-new':()=>editBooking(),'booking-edit':key=>editBooking(findRecord(state.bookings,key)),
+ 'booking-notify':notifyBooking,
  print:()=>window.print(),connection:connectionDialog,'read-source':fetchSample,
  'check-updates':checkForDesktopUpdate,'install-update':installDesktopUpdate,
  'restart-update':restartDesktopUpdate,

@@ -229,15 +229,48 @@ function revenue(){
   table(['Payment date','Client','Payment or service','Amount'],records.map(r=>[esc(fmtDate(r.date)),esc(nameFor(r.client,r.sourceClient)),esc(r.label)+(r.dateQuality&&r.dateQuality!=='exact'?' <small class="muted">· '+esc(r.dateQuality)+'</small>':''),money(r.amount)]))+'</details>').join('')+'</div>':empty('No payments match these filters.'))+
   panel('Project deals',projectDeals.length?table(['Project','Client','Agreement date','Agreed value'],projectDeals.map(g=>[esc(g.name),esc(nameFor(g.client)),esc(fmtDate(g.dealDate)),money(g.deal)])):empty('No project deals match these filters.'));
 }
+const bookingExpenses=b=>num(b.fuel)+num(b.transport)+num(b.other);
+const copiedBookingMessages=new Map();
+function bookingMessage(b,equipment){
+ const item=equipment.find(e=>e.id===b.equipment)?.name||'rental equipment';
+ return 'Rental gig on '+fmtDate(b.date)+' for '+b.customer+' with '+item+(b.venue?.trim()?' at '+b.venue.trim():'')+'.';
+}
+async function notifyBooking(id,control){
+ const booking=state.bookings.find(b=>b.id===id);
+ if(!booking||control.disabled)return;
+ const message=bookingMessage(booking,state.equipment);
+ control.disabled=true;
+ try{
+  await navigator.clipboard.writeText(message);
+  if(booking.notificationMessage===message){notify('Booking message copied. Paste it into WhatsApp.');return;}
+  copiedBookingMessages.set(id,message);
+  control.textContent='Notified';
+  control.classList.replace('booking-unnotified','booking-notified');
+  const mark=workspace=>{
+   const current=workspace.bookings.find(b=>b.id===id);
+   if(!current||bookingMessage(current,workspace.equipment)!==message)throw new Error('The booking changed. Copy its updated details.');
+   current.notificationMessage=message;
+  };
+  try{
+   await change(mark,undefined,{rebase:mark});
+   copiedBookingMessages.delete(id);
+   notify('Booking message copied. Paste it into WhatsApp.');
+  }catch(error){notify('Message copied. '+error.message+' Click Notified to retry saving the status.');}
+ }finally{control.disabled=false;}
+}
 function rentals(){
+ const incoming=state.bookings.filter(b=>b.status!=='Cancelled'&&b.payment!=='Paid');
  return heading('Rentals','Manage equipment, bookings, payments and gig expenses.',button('Add equipment','equipment-new','','plus')+button('New booking','booking-new','primary','plus'))+
-  '<div class="metrics">'+metric('Equipment items',state.equipment.length,'box')+
+  '<div class="metrics rental-metrics">'+metric('Equipment items',state.equipment.length,'box')+
    metric('Active bookings',state.bookings.filter(b=>['Pending','Booked'].includes(b.status)).length,'clock','blue')+
    metric('Rental cash received',money(sum(state.bookings.filter(b=>b.status!=='Cancelled'),b=>b.payment==='Paid'?b.amount:b.advance)),'cash','green')+
-   metric('Gig expenses',money(sum(state.bookings,b=>num(b.fuel)+num(b.transport)+num(b.other))),'bars','gold')+'</div>'+
-  panel('Bookings',state.bookings.length?table(['Event date','Customer','Equipment','Venue','Booking','Payment','Agreed','Advance','Expenses','Net',''],state.bookings.map(b=>{
-   const exp=num(b.fuel)+num(b.transport)+num(b.other);
-   return [esc(fmtDate(b.date)),esc(b.customer),esc(state.equipment.find(e=>e.id===b.equipment)?.name||'—'),esc(b.venue),chip(b.status),chip(b.payment),money(b.amount),money(b.advance),money(exp),money(num(b.amount)-exp),button('Edit','booking-edit','','',b.id)];
+   metric('Gig expenses',money(sum(state.bookings,bookingExpenses)),'bars','gold')+
+   metric('Expected net profit',money(sum(incoming,b=>num(b.amount)-bookingExpenses(b))),'cash','green')+'</div>'+
+  panel('Bookings',state.bookings.length?table(['Event date','Customer','Equipment','Venue','Booking','Payment','Agreed','Advance','Expenses','Net','WhatsApp',''],state.bookings.map(b=>{
+   const exp=bookingExpenses(b), message=bookingMessage(b,state.equipment);
+   const notified=b.notificationMessage===message||copiedBookingMessages.get(b.id)===message;
+   return [esc(fmtDate(b.date)),esc(b.customer),esc(state.equipment.find(e=>e.id===b.equipment)?.name||'—'),esc(b.venue),chip(b.status),chip(b.payment),money(b.amount),money(b.advance),money(exp),money(num(b.amount)-exp),
+    button(notified?'Notified':'Notify','booking-notify',notified?'booking-notified':'booking-unnotified','',b.id),button('Edit','booking-edit','','',b.id)];
   })):empty('No bookings yet. Add equipment to start taking bookings.'))+
   panel('Equipment catalog',state.equipment.length?table(['Item','Category','Rate','Billing unit',''],state.equipment.map(e=>[esc(e.name),esc(e.category),money(e.rate),esc(e.unit),button('Edit','equipment-edit','','',e.id)])):empty('Your equipment catalog is empty.'));
 }
