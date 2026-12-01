@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8fbf8">
 <title>MeowSheet Studio</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/studio.js" defer></script>
@@ -15,7 +16,10 @@
   <header class="topbar">
     <div class="brand"><span class="logo" id="brand-icon"></span><strong>MeowSheet<span>.</span></strong></div>
     <nav id="navigation" aria-label="Workspace sections"></nav>
-    <span id="sync-state" class="sync" aria-live="polite"></span>
+    <div class="header-controls">
+      <button type="button" id="sync-state" class="sync" data-action="sync-now"></button>
+      <button type="button" id="full-window" class="window-button" data-action="full-window" aria-label="Toggle full screen" title="Toggle full screen"></button>
+    </div>
   </header>
   <main>
     <div id="view" class="view"><article class="panel empty">Opening MeowSheet…</article></div>

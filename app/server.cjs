@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const updates = require('./update.cjs');
 const version = require('./version.json').version;
@@ -24,6 +25,7 @@ const save = db.prepare('UPDATE workspace SET version=version+1, body=? WHERE id
 const source = fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8')):null;
 const sourceTables = ['workspaces','clients','work_items','project_groups','deal_groups','payment_receipts','invoices'];
 let installing = false;
+let progress = {received:0,total:0};
 const files = new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/style.css', ['style.css','text/css; charset=utf-8']],
@@ -94,7 +96,7 @@ const server=http.createServer(async (req,res)=>{
     }
     if(url.pathname==='/api/supabase' && req.method==='GET')return json(res,200,{url:source?.url||'',tables:sourceTables});
     if(url.pathname==='/api/supabase/read' && req.method==='POST')return await readSupabase(req,res);
-    if(url.pathname==='/api/updates' && req.method==='GET')return json(res,200,{version});
+    if(url.pathname==='/api/updates' && req.method==='GET')return json(res,200,{version,pending:updates.pending(directory,version),...progress});
     if(url.pathname==='/api/updates/check' && req.method==='POST')return json(res,200,await updates.check(version));
     if(url.pathname==='/api/updates/install' && req.method==='POST') {
       if(installing)return json(res,409,{error:'An update is already downloading.'});
@@ -102,10 +104,16 @@ const server=http.createServer(async (req,res)=>{
       try {
         const update=await updates.check(version);
         if(!update.available)return json(res,409,{error:'MeowSheet is already up to date.'});
-        await updates.install(update,directory);
-        res.once('finish',()=>console.log('RESTART'));
+        progress={received:0,total:update.size};
+        await updates.install(update,directory,fetch,(received,total)=>{progress={received,total};},true);
         return json(res,200,{version:update.version});
       } finally { installing=false; }
+    }
+    if(url.pathname==='/api/updates/restart' && req.method==='POST') {
+      db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+      const next=updates.activate(directory,version);
+      res.once('finish',()=>console.log('RESTART'));
+      return json(res,200,{version:next});
     }
     if(req.method==='GET' && files.has(url.pathname)) {
       const [file,type]=files.get(url.pathname);
@@ -119,4 +127,39 @@ const server=http.createServer(async (req,res)=>{
     else res.end();
   }
 });
-server.listen(port,'127.0.0.1',()=>console.log('READY'));
+function applyDesktopCaption(){
+  if(process.platform!=='win32'||!process.env.MEOWSHEET_PACKAGE_APP)return;
+  const script=`
+    $owner = Get-Process -Id ${process.ppid} -ErrorAction SilentlyContinue
+    if ($owner.ProcessName -ne 'MeowSheet') { exit }
+    $filter = "ParentProcessId=${process.ppid} AND Name='msedge.exe'"
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MeowSheetCaption {
+  [DllImport("dwmapi.dll")]
+  public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+}
+'@
+    for ($i=0; $i -lt 26; $i++) {
+      $candidate = Get-CimInstance Win32_Process -Filter $filter -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($candidate) {
+        $edge = Get-Process -Id $candidate.ProcessId -ErrorAction SilentlyContinue
+        if ($edge.MainWindowHandle) {
+          $light=0; $background=0x00f8fbf8; $text=0x00374829
+          [void][MeowSheetCaption]::DwmSetWindowAttribute($edge.MainWindowHandle,20,[ref]$light,4)
+          [void][MeowSheetCaption]::DwmSetWindowAttribute($edge.MainWindowHandle,35,[ref]$background,4)
+          [void][MeowSheetCaption]::DwmSetWindowAttribute($edge.MainWindowHandle,36,[ref]$text,4)
+          break
+        }
+      }
+      Start-Sleep -Milliseconds 250
+    }`;
+  const systemPowerShell=path.join(process.env.SystemRoot || 'C:/Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+  execFile(systemPowerShell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+    {windowsHide:true,timeout:12000},()=>{});
+}
+server.listen(port,'127.0.0.1',()=>{
+  console.log('READY');
+  applyDesktopCaption();
+});

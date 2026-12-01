@@ -11,7 +11,7 @@ function exportRows(){
 }
 function switchClient(cid){
  if(!state.clients.some(c=>c.id===cid))return;
- clientId=cid;query='';filter='';selected.clear();lastSelected='';go('Worksheet');
+ clientId=cid;query='';filter='';drafts=24;selected.clear();lastSelected='';go('Worksheet');
 }
 function deleteRows(){
  const ids=new Set(selected);
@@ -36,11 +36,32 @@ const actionHandlers={
  'current-client':()=>editClient(findRecord(state.clients,clientId)),'edit-client':key=>editClient(findRecord(state.clients,key)),
  fold:key=>{if(folded.has(key))folded.delete(key);else folded.add(key);paintWorksheet();},
  deal:key=>groupDeal(findRecord(state.groups,key)),invoice:key=>invoiceEditor(findRecord(state.groups,key)),
+ 'rename-group':key=>renameGroup(findRecord(state.groups,key)),'ungroup':key=>ungroup(findRecord(state.groups,key)),
+ 'group-sent':key=>markGroupSent(findRecord(state.groups,key)),'group-paid':key=>markGroupPaid(findRecord(state.groups,key)),
+ 'group-paid-date':key=>editGroupPaidDate(findRecord(state.groups,key)),
+ 'group-add-rows':key=>{
+  const g=findRecord(state.groups,key);
+  modal('Add rows · '+g.name,'<div class="actions">'+button('Add one row','group-add-one','primary','plus',key)+
+   button('Add multiples','group-add-many','tinted','plus',key)+'</div>');
+ },
+ 'group-add-one':key=>addRow('','',findRecord(state.groups,key)),
+ 'group-add-many':key=>addMultiple(findRecord(state.groups,key)),
+ 'select-group':key=>{
+  const ids=filteredRows().filter(r=>r.group===key).map(r=>r.id);
+  const all=ids.every(id=>selected.has(id));
+  ids.forEach(id=>all?selected.delete(id):selected.add(id));
+  paintWorksheet();
+ },
  'invoice-workspace':()=>{go('Worksheet');notify('Select work rows or use Create invoice on a project group.');},
  'invoice-selection':()=>invoiceEditor(),'view-invoice':key=>showInvoice(findRecord(state.invoices,key)),'pay-invoice':key=>payInvoice(findRecord(state.invoices,key)),
  'open-group':key=>{
-  const g=findRecord(state.groups,key);switchClient(g.client);folded.delete(key);
-  query=g.name;$('#worksheet-search').value=query;paintWorksheet();
+  const g=findRecord(state.groups,key);
+  folded.delete(key);switchClient(g.client);
+  const header=$$('[data-sheet-group]',view).find(row=>row.dataset.sheetGroup===key);
+  if(!header){notify('This group has no worksheet rows.');return;}
+  const grid=$('.grid-scroll',view), head=$('thead',grid);
+  grid.scrollTop+=header.getBoundingClientRect().top-grid.getBoundingClientRect().top-head.getBoundingClientRect().height;
+  header.focus({preventScroll:true});
  },
  'notice-new':()=>editNotice(),'notice-edit':key=>editNotice(findRecord(state.notices,key)),
  'notice-toggle':key=>change(d=>{
@@ -58,6 +79,13 @@ const actionHandlers={
  'booking-new':()=>editBooking(),'booking-edit':key=>editBooking(findRecord(state.bookings,key)),
  print:()=>window.print(),connection:connectionDialog,'read-source':fetchSample,
  'check-updates':checkForDesktopUpdate,'install-update':installDesktopUpdate,
+ 'restart-update':restartDesktopUpdate,
+ 'sync-now':async()=>{
+  if(saving)return;
+  await load();
+  if(reachable)notify('Local workspace refreshed.');
+ },
+ 'full-window':()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
  backup:()=>exportFile('MeowSheet-'+today()+'.json',JSON.stringify(state,null,2),'application/json')
 };
 document.addEventListener('click',async e=>{
@@ -76,10 +104,26 @@ view.addEventListener('contextmenu',e=>{
  rowActions();
 });
 view.addEventListener('input',e=>{
+ if(e.target.closest('#business-form'))businessDirty=true;
  if(e.target.id==='worksheet-search'){
   query=e.target.value;selected.clear();lastSelected='';paintWorksheet();
  }
 });
+view.addEventListener('keydown',e=>{
+ if(!e.target.hasAttribute('data-draft'))return;
+ if(e.key==='Enter'){e.preventDefault();createDraftRow(e.target,true);}
+ if(e.key==='Escape'){e.target.value='';e.target.blur();}
+});
+view.addEventListener('focusout',e=>{
+ if(e.target.hasAttribute('data-draft'))createDraftRow(e.target,false);
+});
+view.addEventListener('scroll',e=>{
+ const grid=e.target;
+ if(!grid.classList?.contains('grid-scroll')||!draftsVisible())return;
+ if(grid.scrollHeight-grid.scrollTop-grid.clientHeight>180)return;
+ $('#worksheet-rows',view)?.insertAdjacentHTML('beforeend',draftRows(drafts,drafts+24));
+ drafts+=24;
+},true);
 view.addEventListener('change',e=>{
  const el=e.target;
  if(el.id==='select-all'){
@@ -120,10 +164,12 @@ view.addEventListener('submit',async e=>{
  e.preventDefault();
  const data=Object.fromEntries(new FormData(e.target));
  if(num(data.taxRate)>100){notify('Enter a tax rate from 0 to 100.');return;}
- try{await change(d=>d.settings=data,'Business settings saved.');}
+ try{await change(d=>d.settings=data,'Business settings saved.');businessDirty=false;}
  catch(error){notify(error.message);}
 });
 dialog.addEventListener('close',()=>{if(pendingRemote)load(true);});
+dialog.addEventListener('cancel',e=>{if(updateBusy)e.preventDefault();});
 load(true);
+setTimeout(()=>checkForDesktopUpdate(),2600);
 setInterval(()=>load(),5500);
 setInterval(()=>{if(page==='Notice Board'&&!dialog.open&&state)render(true);},60000);

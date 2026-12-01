@@ -17,6 +17,7 @@ const paths={
  plus:'M12 5v14M5 12h14', spark:'m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
  search:'M20 20l-5-5m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z', chevron:'m9 5 7 7-7 7',
  down:'m6 9 6 6 6-6', up:'m6 15 6-6 6 6', close:'m6 6 12 12M18 6 6 18',
+ expand:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5', refresh:'M20 7v5h-5M4 17v-5h5m10-1a7 7 0 0 0-12-5L4 9m1 4a7 7 0 0 0 12 5l3-3',
  cash:'M3 6h18v12H3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
  clock:'M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
  check:'m4 12 5 5L20 6', more:'M5 12h.01m7 0h.01m7 0h.01', export:'M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4'
@@ -52,10 +53,12 @@ const panel=(title,body,extra='')=>'<section class="panel content-gap"><div clas
 
 let state, revision=0, mode='local', page='Worksheet', clientId='', filter='', query='';
 let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Set(), lastSelected='';
-let saving=false, reachable=true, toastTimer, pendingRemote=false;
+let saving=false, reachable=true, toastTimer, pendingRemote=false, lastRefresh=null;
+let drafts=24;
 const navigation=[['Worksheet','grid'],['Notice Board','pin'],['Groups','layers'],['Revenue','bars'],
  ['Rentals','box'],['Invoices','file'],['Client Details','people'],['Settings','settings']];
 $('#brand-icon').innerHTML=icon('cat');
+$('#full-window').innerHTML=icon('expand');
 function notify(message){
  const t=$('#toast');t.textContent=message;t.classList.add('visible');clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>t.classList.remove('visible'),4700);
@@ -63,7 +66,11 @@ function notify(message){
 function syncBadge(){
  const s=$('#sync-state');
  s.classList.toggle('error',!reachable || pendingRemote);
- s.innerHTML='<i></i>'+esc(!reachable?'Workspace unavailable':saving?'Saving…':pendingRemote?'New changes available':mode==='shared'?'Shared workspace connected':'Local workspace');
+ s.disabled=saving;
+ const time=lastRefresh?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+ s.innerHTML=icon('refresh')+'<span><strong>Sync now</strong><small>'+esc(!reachable?'Workspace unavailable':
+  saving?'Saving locally…':pendingRemote?'Local changes available':time?'Local · '+time:'Local workspace')+'</small></span>';
+ s.title='Refresh the local workspace. Shared sync is not connected.';
 }
 async function api(url,method='GET',payload){
  const r=await fetch(url,{method,headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});
@@ -75,9 +82,10 @@ async function load(force=false){
  if(saving)return;
  try {
   const next=await api('/api/workspace');
-  reachable=true;
+  reachable=true;lastRefresh=new Date();
   if(force || next.version!==revision || next.mode!==mode){
-   if(!force && (dialog.open || document.activeElement?.dataset?.edit || document.activeElement?.id==='worksheet-search')){
+   if(!force && (dialog.open || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft') ||
+     document.activeElement?.id==='worksheet-search')){
     pendingRemote=true;syncBadge();return;
    }
    state=next.state;revision=next.version;mode=next.mode;pendingRemote=false;
@@ -123,7 +131,11 @@ function render(keep=false){
   }
  }
 }
-function nav(name,key){return '<button type="button" class="nav'+(page===name?' active':'')+'" data-page="'+name+'"'+(page===name?' aria-current="page"':'')+'>'+icon(key)+name+'</button>';}
+function nav(name,key){
+ const overdue=name==='Notice Board'&&state?state.notices.filter(n=>dateStatus(n)==='Overdue').length:0;
+ return '<button type="button" class="nav'+(page===name?' active':'')+'" data-page="'+name+'"'+(page===name?' aria-current="page"':'')+'>'+
+  icon(key)+name+(overdue?'<span class="nav-alert" aria-hidden="true" title="'+overdue+' overdue">'+overdue+'</span>':'')+'</button>';
+}
 function go(next){
  page=next;window.scrollTo(0,0);render();
 }
@@ -133,10 +145,12 @@ function filteredRows(){
  return clientRows().filter(r=>(!filter||r.status===filter)&&(!term||[r.service,r.remarks,r.serial,state.groups.find(g=>g.id===r.group)?.name].some(v=>String(v??'').toLowerCase().includes(term))));
 }
 function worksheet(){
- return '<section class="workbook"><div class="workbook-bar"><div class="workbook-title"><h1>Worksheet</h1>'+icon('chevron')+'<button type="button" class="client-title" data-action="current-client" title="Open current client details">'+esc(nameFor(clientId))+'</button></div><div class="actions">'+button('Add row','row','primary','plus')+
- button('Add multiples','multiple','tinted','plus')+button('Smart update','smart','','spark')+button('Export CSV','export','','export')+'</div></div>'+
- '<div class="toolbar"><div class="actions"><label class="search">'+icon('search')+'<input id="worksheet-search" aria-label="Find work" placeholder="Find work…" value="'+esc(query)+'"></label><select id="status-filter" aria-label="Filter by status">'+options([['','All work'],...statuses],filter)+'</select></div>'+
- '<div class="actions"><select id="bulk-status" aria-label="Set status"><option value="">Set status…</option>'+options(statuses)+'</select>'+button('Group project','group','','layers','',!selected.size)+button('Add to group','add-group','','plus','',!selected.size)+button('Row actions','row-actions','','more','',!selected.size)+'</div></div>'+
+ return '<section class="workbook"><div class="workbook-bar"><div class="workbook-title"><h1>Worksheet</h1>'+icon('chevron')+'<button type="button" class="client-title" data-action="current-client" title="Open current client details">'+esc(nameFor(clientId))+'</button></div>'+
+ '<div class="actions"><label class="search">'+icon('search')+'<input id="worksheet-search" aria-label="Find work" placeholder="Find work…" value="'+esc(query)+'"></label><select id="status-filter" aria-label="Filter by status">'+options([['','All work'],...statuses],filter)+'</select></div></div>'+
+ '<div class="toolbar"><div class="actions worksheet-tools"><select id="bulk-status" aria-label="Set status"><option value="">Set status…</option>'+options(statuses)+'</select>'+
+ button('Group project','group','','layers','',!selected.size)+button('Add to group','add-group','','plus','',!selected.size)+button('Row actions','row-actions','','more','',!selected.size)+
+ '<span class="tool-divider"></span>'+button('Add row','row','primary','plus')+button('Add multiples','multiple','tinted','plus')+
+ button('Smart update','smart','smart-tool','spark')+button('Export CSV','export','','export')+'</div></div>'+
  '<div class="grid-scroll"><table class="data-table worksheet"><colgroup><col style="width:37px"><col style="width:50px"><col style="width:105px"><col><col style="width:54px"><col style="width:76px"><col style="width:81px"><col style="width:102px"><col style="width:77px"><col style="width:115px"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select visible rows"></th><th>SR</th><th>Date</th><th>Service provided</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th><th>Status</th><th class="num">Advance</th><th>Remarks</th></tr></thead><tbody id="worksheet-rows"></tbody></table></div>'+
  '<div class="clients-bar"><strong>CLIENTS</strong><div class="tabs">'+state.clients.map(c=>'<button type="button" data-action="switch" data-id="'+esc(c.id)+'" class="tab'+(c.id===clientId?' current':'')+'">'+esc(c.name)+'</button>').join('')+'</div><button type="button" class="button icon" data-action="new-client" aria-label="New client" title="New client">'+icon('plus')+'</button></div><div class="table-foot" id="worksheet-foot"></div></section>';
 }
@@ -159,11 +173,44 @@ function paintWorksheet(){
   if(!g)return rowHtml(r);
   if(seen.has(g.id))return '';
   seen.add(g.id);
-  const members=buckets.get(g.id), closed=folded.has(g.id);
-  return '<tr class="group-row"><td colspan="10"><div class="group-head">'+button(closed?'Expand':'Collapse','fold','icon',closed?'chevron':'down',g.id)+
-   esc(g.name)+' <small>· '+members.length+' rows'+(g.deal==null?'':' · '+money(g.deal)+' deal')+'</small><div class="actions">'+button('Group deal','deal','','cash',g.id)+button('Create invoice','invoice','','file',g.id)+'</div></div></td></tr>'+
+  const members=buckets.get(g.id), closed=folded.has(g.id), active=activeGroupRows(g);
+  const completed=active.filter(accepted).length, paid=active.filter(r=>r.status==='Paid').length;
+  return '<tr class="group-row" data-sheet-group="'+esc(g.id)+'" tabindex="-1"><td colspan="10"><div class="group-head">'+button(closed?'Expand':'Collapse','fold','icon',closed?'chevron':'down',g.id)+
+   '<strong>'+esc(g.name)+'</strong><small>'+completed+'/'+active.length+' complete · '+(g.deal==null?'Total ':'Agreed ')+money(groupValue(g))+'</small><div class="actions">'+
+   button('Select all','select-group','','',g.id)+button('Create invoice','invoice','tinted','',g.id,!active.length)+
+   button('Mark sent','group-sent','','',g.id,completed===active.length)+button('Mark paid','group-paid','','',g.id,paid===active.length)+
+   button(g.deal==null?'Group deal':'Edit deal','deal','','',g.id,!active.length)+button('Paid date','group-paid-date','','',g.id,!paid)+
+   button('Add rows','group-add-rows','tinted','plus',g.id)+button('Rename','rename-group','','',g.id)+button('Ungroup','ungroup','','',g.id)+'</div></div></td></tr>'+
    (closed?'':members.map(rowHtml).join(''));
- }).join('')||'<tr><td colspan="10">'+empty('No work items match this view.')+'</td></tr>';
+ }).join('')+(draftsVisible()?draftRows(0,drafts):rows.length?'':'<tr><td colspan="10">'+empty('No work items match this view.')+'</td></tr>');
+}
+function draftsVisible(){return !!(clientId&&!filter&&!query.trim());}
+function draftRows(start,end){
+ let html='';
+ for(let index=start;index<end;index++){
+  html+='<tr class="draft-row"><td></td><td class="serial">·</td><td></td><td><input type="text" class="cell draft-cell" data-draft="'+index+
+   '" aria-label="New work description" placeholder="'+(index===0?'Type a service to add a row…':'')+
+   '"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+ }
+ return html;
+}
+async function createDraftRow(editor,next){
+ const service=editor.value.trim();
+ if(!service||editor.disabled||saving)return;
+ const cid=clientId, index=Number(editor.dataset.draft);
+ editor.disabled=true;
+ try {
+  await change(d=>{
+   const serial=nextSerial(d.items.filter(r=>r.client===cid));
+   d.items.push(newRow({service,date:today(),qty:1,rate:0,status:'Pending'},cid,serial));
+  },'Work row added.');
+  const draft=next?$('[data-draft="0"]',view):null;
+  if(draft&&clientId===cid)draft.focus();
+ }catch(error){
+  const retry=$('[data-draft="'+index+'"]',view);
+  if(retry)retry.value=service;
+  notify(error.message);
+ }finally{editor.disabled=false;}
 }
 function rowHtml(r){
  const field=(name,value,kind='')=>'<button type="button" class="cell '+kind+'" data-action="cell" data-id="'+esc(r.id)+'" data-field="'+name+'" title="'+esc(value)+'">'+esc(value||'—')+'</button>';
@@ -178,7 +225,10 @@ function effective(r,source=state){
  const quoted=sum(members,valueOf);
  return quoted?g.deal*valueOf(r)/quoted:g.deal/Math.max(1,members.length);
 }
-function groupValue(g){return g.deal??sum(activeGroupRows(g),valueOf);}
+function groupValue(g,source=state){
+ const rows=activeGroupRows(g,source);
+ return rows.length?(g.deal??sum(rows,valueOf)):0;
+}
 
 function modal(title,body,submit,label='Save',wide=false){
  dialog.className=wide?'wide':'';
@@ -211,9 +261,9 @@ function newRow(data,client,serial,group=null){
   status:data.status,advance:num(data.advance),remarks:data.remarks||'',group,legacyDeal:null,paidDate:null,onInvoice:false};
 }
 function nextSerial(rows){return Math.max(0,...rows.map(r=>Number(r.serial)).filter(Number.isFinite))+1;}
-function recordPayment(d,{date,client,label,amount,ref,kind}){
+function recordPayment(d,{date,client,label,amount,ref,kind,groupRef,rowIds}){
  if(amount<=0||d.receipts.some(r=>r.ref===ref&&r.kind===kind))return;
- d.receipts.push({id:id(),date,client,label,raw:amount,amount,source:'studio',kind,ref,dateQuality:'exact'});
+ d.receipts.push({id:id(),date,client,label,raw:amount,amount,source:'studio',kind,ref,groupRef,rowIds,dateQuality:'exact'});
 }
 function setStatus(d,r,status,paidDate=today(),receipt=true){
  if(r.status===status)return;
@@ -221,22 +271,24 @@ function setStatus(d,r,status,paidDate=today(),receipt=true){
  r.status=status;
  if(status==='Paid'){
   r.paidDate=paidDate;
-  if(receipt&&!r.historicalPaid&&!d.invoices.some(i=>i.status==='Paid'&&i.rowIds?.includes(r.id)))
+  if(receipt&&!r.historicalPaid&&!d.receipts.some(p=>p.kind==='group'&&p.rowIds?.includes(r.id))&&
+     !d.invoices.some(i=>i.status==='Paid'&&i.rowIds?.includes(r.id)))
    recordPayment(d,{date:paidDate,client:r.client,label:r.service,amount:round(Math.max(0,effective(r,d)-num(r.advance))),ref:r.id,kind:'item'});
  }else if(previous==='Paid'){
   r.paidDate=null;
  }
 }
-function addRow(where='',reference=''){
- const cid=clientId;
+function addRow(where='',reference='',group=null){
+ const cid=group?.client||clientId;
  if(!cid){editClient();return;}
- modal('Add work row',rowFields(),async data=>{
+ modal('Add work row'+(group?' · '+group.name:''),rowFields(),async data=>{
   if(!data.service.trim())throw new Error('Enter a service description.');
   await change(d=>{
-   const anchor=d.items.findIndex(r=>r.id===reference);
-   const row=newRow(data,cid,nextSerial(d.items.filter(r=>r.client===cid)),anchor>=0?d.items[anchor].group:null);
+   const anchor=group?d.items.findLastIndex(r=>r.group===group.id):d.items.findIndex(r=>r.id===reference);
+   const row=newRow(data,cid,nextSerial(d.items.filter(r=>r.client===cid)),group?.id||(anchor>=0?d.items[anchor].group:null));
    const status=row.status;row.status='Pending';
-   if(anchor<0)d.items.push(row);else d.items.splice(anchor+(where==='below'?1:0),0,row);
+   if(anchor<0)d.items.push(row);else d.items.splice(anchor+(where==='below'||group?1:0),0,row);
+   if(group?.deal!=null)d.groups.find(g=>g.id===group.id).modified=true;
    setStatus(d,row,status);
   },'Work row added.');
  });
@@ -366,9 +418,9 @@ function parsePaste(text){
   return {service:line.trim(),qty:1,rate:0,remarks:remarks.join(' ')};
  }).filter(r=>r.service);
 }
-function addMultiple(){
- const cid=clientId, serial=nextSerial(clientRows());
- modal('Add multiple rows · '+nameFor(cid),'<div class="split"><div>'+input('WhatsApp text or Excel rows','paste','',{type:'textarea'})+
+function addMultiple(group=null){
+ const cid=group?.client||clientId, serial=nextSerial(state.items.filter(r=>r.client===cid));
+ modal('Add multiple rows · '+(group?.name||nameFor(cid)),'<div class="split"><div>'+input('WhatsApp text or Excel rows','paste','',{type:'textarea'})+
   '</div><div><p class="preview-label" id="paste-count">Live preview</p><div class="preview" id="paste-preview"></div></div></div>'+
   '<div class="content-gap"></div>'+fields(input('Starting serial','serial',serial,{...number,...req,min:1}),input('Default date','date',today(),{...dateField,...req}),statusField()),async data=>{
    const rows=parsePaste(data.paste), start=num(data.serial);
@@ -376,11 +428,14 @@ function addMultiple(){
    if(!Number.isSafeInteger(start)||start<1)throw new Error('Starting serial must be a positive whole number.');
    await change(d=>{
     const existing=new Set(d.items.filter(r=>r.client===cid).map(r=>String(r.serial)));
-    rows.forEach((r,i)=>{
+    const anchor=group?d.items.findLastIndex(r=>r.group===group.id):-1;
+    const added=rows.map((r,i)=>{
      if(existing.has(String(start+i)))throw new Error('Serial '+(start+i)+' is already in use.');
-     const item=newRow({...r,date:data.date,status:'Pending'},cid,start+i);
-     d.items.push(item);setStatus(d,item,data.status);
+     return newRow({...r,date:data.date,status:'Pending'},cid,start+i,group?.id);
     });
+    d.items.splice(anchor<0?d.items.length:anchor+1,0,...added);
+    if(group?.deal!=null)d.groups.find(g=>g.id===group.id).modified=true;
+    added.forEach(r=>setStatus(d,r,data.status));
    },rows.length+' work rows inserted.');
   },'Insert rows',true);
  const area=$('[name=paste]',dialog);

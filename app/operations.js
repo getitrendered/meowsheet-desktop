@@ -1,24 +1,187 @@
 function groupPage(){
- const all=state.groups.filter(g=>!groupsClient||g.client===groupsClient);
- return heading('Groups','Open a project worksheet, agree a closing amount, or create its invoice.')+
- panel('Project groups · '+all.length,all.length?table(['Project','Client','Active rows','Worksheet value','Agreed amount','Actions'],all.map(g=>{
-  const rows=activeGroupRows(g);
-  return [esc(g.name),esc(nameFor(g.client)),rows.length,money(sum(rows,valueOf)),g.deal==null?'—':money(g.deal),
-   '<div class="actions">'+button('Open worksheet','open-group','','grid',g.id)+button('Deal','deal','','cash',g.id)+button('Invoice','invoice','','file',g.id)+'</div>'];
- })):empty('No projects match this client.'),'<select id="groups-client" aria-label="Filter project groups by client">'+options([['','All clients'],...state.clients.map(c=>[c.id,c.name])],groupsClient)+'</select>');
+ const all=state.groups.filter(g=>!groupsClient||g.client===groupsClient)
+  .sort((a,b)=>Number(a.deal!=null)-Number(b.deal!=null));
+ const filter='<select id="groups-client" aria-label="Filter groups by client">'+
+  options([['','All clients'],...state.clients.map(c=>[c.id,c.name])],groupsClient)+'</select>';
+ return '<div class="groups-page">'+heading('Groups',all.length+' groups',filter)+
+  (all.length?'<div class="group-cards">'+all.map(groupCard).join('')+'</div>':empty('No groups match this client.'))+'</div>';
+}
+function groupCard(g){
+ const rows=activeGroupRows(g);
+ const done=rows.filter(accepted).length, left=rows.length-done;
+ const paid=rows.length>0&&rows.every(r=>r.status==='Paid');
+ const hasDeal=g.deal!=null;
+ const status=paid?'Paid in full':!rows.length?'No active work':!left?'Sent':
+  rows.some(r=>r.status==='Pending')?'Pending':rows.some(r=>r.status==='Working')?'Working':'Changes';
+ const progress=rows.length?Math.round(done*100/rows.length):0;
+ const action=(label,key,kind='',disabled=false)=>button(label,key,kind,'',g.id,disabled);
+ const sheet=action('View in sheet →','open-group','group-sheet-action');
+ const invoice=action('Create invoice','invoice','group-invoice-action',!rows.length);
+ const deal=action(hasDeal?'Edit deal':'Group deal','deal','group-deal-action',!rows.length);
+ const paidDate=action('Paid date','group-paid-date','group-date-action',!rows.some(r=>r.status==='Paid'));
+ const title='<h2>'+action(g.name,'open-group','group-title')+'</h2>';
+ const value=hasDeal?action('Agreed '+money(groupValue(g))+' ✎','deal','group-value-link',!rows.length):'<strong>Total '+money(groupValue(g))+'</strong>';
+ return '<article class="group-card'+(paid?' paid-card':'')+'"><header class="group-card-top">'+
+  '<span class="group-type">'+(hasDeal?'Deal group':'Project group')+'</span>'+
+  '<div class="group-card-edit">'+action('Rename','rename-group')+action('Ungroup','ungroup')+'</div></header>'+
+  title+'<div class="group-client">'+esc(nameFor(g.client))+'</div>'+
+  '<div class="group-card-status"><span class="group-remaining '+(left?'has-work':'ready')+'">'+icon(left?'clock':'check')+
+  '<strong>'+left+' left</strong><span>'+(left?'out of '+rows.length:rows.length?'All '+rows.length+' done':'0 active')+'</span></span>'+
+  '<span class="group-status'+(paid?' paid-in-full':'')+'">'+(paid?icon('check'):'')+status+'</span></div>'+
+  '<div class="group-value">'+value+'</div>'+
+  '<div class="group-progress"><div><span>Task progress</span><strong>'+progress+'%</strong></div>'+
+  '<progress aria-label="Task progress" value="'+progress+'" max="100">'+progress+'%</progress></div>'+
+  '<div class="group-card-actions"><div class="group-action-line">'+(paid?sheet+invoice+deal:invoice+action('Mark sent','group-sent','',!left)+
+  action('Mark paid','group-paid','',!rows.length))+'</div><div class="group-action-line">'+(paid?'':deal)+paidDate+
+   action('Add rows','group-add-rows','group-add-action')+'</div></div></article>';
+}
+
+function renameGroup(g){
+ modal('Rename group',fields(input('Group name','name',g.name,{...full,...req})),async data=>{
+  const name=data.name.trim();
+  if(!name)throw new Error('Enter a group name.');
+  await change(d=>{
+   const current=d.groups.find(x=>x.id===g.id);
+   const {historical}=groupPaymentLinks(d,current);
+   if(historical)historical.groupRef=g.id;
+   current.name=name;
+  },'Group renamed.');
+ });
+}
+function ungroup(g){
+ modal('Ungroup '+g.name+'?','<p>Remove the group and keep its work rows, invoices and recorded payments.</p>',async()=>{
+  await change(d=>{
+   const current=d.groups.find(x=>x.id===g.id);
+   const members=d.items.filter(r=>r.group===g.id);
+   const amounts=members.map(r=>current.deal==null?r.effective:round(effective(r,d)));
+   members.forEach((r,index)=>Object.assign(r,{group:null,legacyDeal:null,effective:amounts[index]}));
+   d.groups=d.groups.filter(x=>x.id!==g.id);
+  },'Group removed. Work rows kept.');
+ },'Ungroup');
+}
+function markGroupSent(g){
+ const rows=activeGroupRows(g).filter(r=>!accepted(r));
+ if(!rows.length)return;
+ modal('Mark group sent · '+g.name,'<p>Mark '+rows.length+' unfinished work rows Sent?</p>',async()=>{
+  await change(d=>activeGroupRows(g,d).filter(r=>!accepted(r)).forEach(r=>setStatus(d,r,'Sent')),'Group marked sent.');
+ },'Mark sent');
+}
+function groupInvoices(d,g,rows){
+ const ids=new Set(rows.map(r=>r.id));
+ return d.invoices.filter(i=>i.client===g.client&&i.rowIds?.length&&i.rowIds.every(key=>ids.has(key)));
+}
+function groupPaymentLinks(d,g){
+ const rows=activeGroupRows(g,d), ids=new Set(rows.map(r=>r.id));
+ const invoices=groupInvoices(d,g,rows);
+ const invoiceIds=new Set(invoices.map(i=>i.id));
+ const paid=rows.filter(r=>r.historicalPaid&&r.status==='Paid');
+ const dates=new Set(paid.map(r=>r.paidDate).filter(Boolean));
+ const candidates=d.receipts.filter(r=>r.client===g.client&&dates.has(r.date)&&r.amount>0&&!r.groupRef&&!r.ref&&
+  Math.abs(r.amount-sum(paid.filter(row=>row.paidDate===r.date),row=>effective(row,d)-num(row.advance)))<=.05);
+ const named=candidates.filter(r=>['deal','project'].includes(r.kind)&&r.label?.trim().toLowerCase()===g.name.trim().toLowerCase());
+ const legacyInvoice=named.length?null:candidates.filter(r=>r.kind==='invoice').map(r=>({
+  receipt:r, invoices:d.invoices.filter(i=>i.historical&&i.client===g.client&&i.paidDate===r.date&&
+   i.rowCount===paid.filter(row=>row.paidDate===r.date).length&&r.label==='Invoice '+i.number&&Math.abs(i.total-r.amount)<=.05)
+ })).filter(x=>x.invoices.length===1);
+ const historical=named.length===1?named[0]:legacyInvoice?.length===1?legacyInvoice[0].receipt:null;
+ if(historical?.kind==='invoice')invoices.push(legacyInvoice[0].invoices[0]);
+ const receipts=d.receipts.filter(r=>r.groupRef===g.id||r===historical||
+  (r.kind==='group'&&r.ref===g.id)||(r.kind==='item'&&ids.has(r.ref))||(r.kind==='invoice'&&invoiceIds.has(r.ref)));
+ for(const receipt of receipts){
+  if(receipt.kind!=='invoice'||receipt.ref)continue;
+  const linked=d.invoices.filter(i=>i.historical&&i.client===g.client&&i.paidDate===receipt.date&&
+   receipt.label==='Invoice '+i.number&&Math.abs(i.total-receipt.amount)<=.05);
+  if(linked.length===1&&!invoices.includes(linked[0]))invoices.push(linked[0]);
+ }
+ return {receipts,invoices,historical};
+}
+function markGroupPaid(g){
+ const waiting=activeGroupRows(g).filter(r=>r.status!=='Paid');
+ if(!waiting.length){editGroupPaidDate(g);return;}
+ modal('Mark group paid · '+g.name,'<div class="dialog-note">Group value '+money(groupValue(g))+
+  ' · '+waiting.length+' unpaid rows. Revenue records the remaining payment after advances and earlier payments.</div>'+
+  fields(input('Payment date','date',today(),{...dateField,...req})),async data=>{
+  await change(d=>{
+   const current=d.groups.find(x=>x.id===g.id);
+   const rows=activeGroupRows(current,d), ids=new Set(rows.map(r=>r.id));
+   const {receipts,invoices,historical}=groupPaymentLinks(d,current);
+   const open=invoices.filter(i=>i.status!=='Paid');
+   const openIds=new Set(open.map(i=>i.id));
+   const mixed=d.invoices.find(i=>i.status!=='Paid'&&!openIds.has(i.id)&&i.rowIds?.some(key=>ids.has(key)));
+   if(mixed)throw new Error('Invoice '+mixed.number+' includes other work. Record its payment from Invoices first.');
+   if(historical)historical.groupRef=g.id;
+   const activeInvoices=open.filter(i=>i.rowIds.some(key=>rows.some(r=>r.id===key&&r.status!=='Paid')));
+   const covered=new Set(activeInvoices.flatMap(i=>i.rowIds));
+   const remaining=rows.filter(r=>r.status!=='Paid'&&!covered.has(r.id));
+   const outstanding=groupValue(current,d)-sum(rows,r=>r.advance);
+   const unlinkedPaid=rows.filter(r=>r.status==='Paid'&&!receipts.some(p=>
+    p.ref===r.id||p.rowIds?.includes(r.id)||(p===historical||p.groupRef===g.id&&!p.ref)&&r.historicalPaid&&r.paidDate===p.date||
+    invoices.some(i=>i.status==='Paid'&&i.rowIds?.includes(r.id)&&p.ref===i.id)));
+   const paidCredit=sum(receipts,r=>r.amount)-sum(invoices.filter(i=>i.status==='Paid'&&receipts.some(r=>r.ref===i.id)),i=>i.tax)+
+    sum(unlinkedPaid,r=>Math.max(0,effective(r,d)-num(r.advance)));
+   const invoiceCredit=sum(rows.filter(r=>r.status!=='Paid'&&covered.has(r.id)),r=>effective(r,d)-num(r.advance));
+   const balance=remaining.length?round(Math.max(0,outstanding-paidCredit-invoiceCredit)):0;
+   for(const i of activeInvoices)settleInvoice(d,i,data.date);
+   if(balance>0)recordPayment(d,{date:data.date,client:g.client,label:current.name,amount:balance,ref:id(),kind:'group',
+    groupRef:g.id,rowIds:remaining.map(r=>r.id)});
+   for(const row of remaining)setStatus(d,row,'Paid',data.date,false);
+   current.paidDate=data.date;
+  },'Group marked paid.');
+ },'Mark paid');
+}
+function editGroupPaidDate(g){
+ const {receipts}=groupPaymentLinks(state,g);
+ if(!receipts.length){
+  notify('There is no uniquely linked payment for this group in Revenue.');
+  return;
+ }
+ const ordered=[...receipts].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ modal('Paid date · '+g.name,'<div class="dialog-note">The selected payment will move to the new date in Revenue. Its amount stays the same.</div>'+
+  fields(...(ordered.length>1?[input('Recorded payment','receipt',ordered[0].id,{list:ordered.map(r=>[r.id,fmtDate(r.date)+' · '+money(r.amount)+' · '+r.label]),full:true})]:[]),
+   input('Paid date','date',ordered[0].date,{...dateField,...req})),async data=>{
+  await change(d=>{
+   const current=d.groups.find(x=>x.id===g.id);
+   const links=groupPaymentLinks(d,current);
+   const receipt=links.receipts.find(r=>r.id===(data.receipt||ordered[0].id));
+   const prior=receipt.date;
+   const invoice=links.invoices.find(i=>receipt.ref===i.id||
+    receipt.kind==='invoice'&&i.paidDate===prior&&receipt.label==='Invoice '+i.number&&Math.abs(i.total-receipt.amount)<=.05);
+   const paidRows=activeGroupRows(current,d).filter(r=>r.status==='Paid');
+   const related=receipt.rowIds||invoice?.rowIds||(receipt.kind==='item'&&receipt.ref?[receipt.ref]:null);
+   for(const row of paidRows)if(related?related.includes(row.id):row.paidDate===prior&&row.historicalPaid)row.paidDate=data.date;
+   if(invoice)invoice.paidDate=data.date;
+   if(receipt===links.historical)receipt.groupRef=g.id;
+   Object.assign(receipt,{date:data.date,month:data.date.slice(0,7)+'-01',dateQuality:'exact'});
+   current.paidDate=paidRows.map(r=>r.paidDate).filter(Boolean).sort().at(-1)||data.date;
+  },'Paid date updated in Revenue.');
+ },'Save paid date');
+ $('[name=receipt]',dialog)?.addEventListener('change',e=>{
+  $('[name=date]',dialog).value=ordered.find(r=>r.id===e.target.value).date;
+ });
 }
 function dateStatus(n){
  if(n.status==='Completed')return 'Completed';
- const at=new Date(n.date+'T'+(n.time||'00:00').slice(0,5)+':00+05:30').getTime();
- return at<Date.now()?'Overdue':'Scheduled';
+ return noticeTime(n)<Date.now()?'Overdue':'Scheduled';
+}
+const noticeTime=n=>new Date(n.date+'T'+(n.time||'00:00').slice(0,5)+':00+05:30').getTime();
+function noticeCountdown(n){
+ const gap=noticeTime(n)-Date.now(), minutes=Math.ceil(Math.abs(gap)/60000);
+ if(!Number.isFinite(minutes))return '';
+ const amount=minutes>1440?Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h':
+  minutes>60?Math.floor(minutes/60)+'h '+minutes%60+'m':minutes+'m';
+ return gap<0?amount+' overdue':'Due in '+amount;
 }
 function noticeBoard(){
  const notes=[...state.notices].sort((a,b)=>(a.date+' '+a.time).localeCompare(b.date+' '+b.time));
  return heading('Notice Board','Studio reminders, deadlines and upcoming work.',button('Add reminder','notice-new','primary','plus'))+
  ['Overdue','Scheduled','Completed'].map(title=>{
   const matches=notes.filter(n=>dateStatus(n)===title);
-  return '<section class="notice-section"><h2>'+title+' <small class="muted">· '+matches.length+'</small></h2>'+
-   (matches.length?'<div class="cards">'+matches.map(n=>'<article class="panel card"><div class="spread">'+chip(title)+'<small class="muted">'+esc(fmtDate(n.date))+' · '+esc(n.time||'00:00')+' IST</small></div><h3>'+esc(n.title)+'</h3><p>'+esc(n.description)+'</p>'+
+  const mark=title==='Overdue'?'clock':title==='Completed'?'check':'pin';
+  return '<section class="notice-section notice-'+title.toLowerCase()+'"><h2>'+icon(mark)+title+' <small class="muted">'+matches.length+'</small></h2>'+
+   (matches.length?'<div class="cards">'+matches.map(n=>'<article class="panel card notice-ticket'+(title==='Scheduled'&&noticeTime(n)-Date.now()<=3600000?' notice-soon':'')+
+    '"><div class="spread"><small class="notice-date">'+esc(fmtDate(n.date))+' · '+esc(n.time||'00:00')+' IST</small>'+
+    (title==='Completed'?chip(title):'<span class="notice-countdown">'+icon('clock')+esc(noticeCountdown(n))+'</span>')+'</div><h3>'+esc(n.title)+'</h3>'+
+    (n.description?'<p>'+esc(n.description)+'</p>':'')+
     (n.author?'<small class="muted">'+esc(n.author)+'</small>':'')+
     '<div class="actions">'+button(title==='Completed'?'Reopen':'Complete','notice-toggle','tinted','check',n.id)+(title==='Completed'?'':button('Snooze 15 min','notice-snooze','','clock',n.id))+
     button('Edit','notice-edit','','',n.id)+button('Delete','notice-delete','danger','',n.id)+'</div></article>').join('')+'</div>':empty('No '+title.toLowerCase()+' reminders.'))+'</section>';
@@ -46,7 +209,7 @@ function revenue(){
   if(!months.has(month))months.set(month,[]);
   months.get(month).push(receipt);
  }
- const years=[...new Set([...all,...state.items].map(r=>String(r.date||'').slice(0,4)).filter(x=>/^\d{4}$/.test(x)))].sort().reverse();
+ const years=[...new Set([...all.map(monthKey),...state.items.map(r=>r.date)].map(date=>String(date||'').slice(0,4)).filter(x=>/^\d{4}$/.test(x)))].sort().reverse();
  const title=m=>m==='Undated'?m:new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01T00:00:00Z'));
  const workBalance=r=>Math.max(0,effective(r)-num(r.advance));
  const serviceReceived=sum(visible.filter(r=>r.kind!=='rental'),r=>r.amount);
@@ -64,6 +227,10 @@ function revenue(){
 }
 function rentals(){
  return heading('Rentals','Manage equipment, bookings, payments and gig expenses.',button('Add equipment','equipment-new','','plus')+button('New booking','booking-new','primary','plus'))+
+  '<div class="metrics">'+metric('Equipment items',state.equipment.length,'box')+
+   metric('Active bookings',state.bookings.filter(b=>['Pending','Booked'].includes(b.status)).length,'clock','blue')+
+   metric('Rental cash received',money(sum(state.bookings.filter(b=>b.status!=='Cancelled'),b=>b.payment==='Paid'?b.amount:b.advance)),'cash','green')+
+   metric('Gig expenses',money(sum(state.bookings,b=>num(b.fuel)+num(b.transport)+num(b.other))),'bars','gold')+'</div>'+
   panel('Bookings',state.bookings.length?table(['Event date','Customer','Equipment','Venue','Booking','Payment','Agreed','Advance','Expenses','Net',''],state.bookings.map(b=>{
    const exp=num(b.fuel)+num(b.transport)+num(b.other);
    return [esc(fmtDate(b.date)),esc(b.customer),esc(state.equipment.find(e=>e.id===b.equipment)?.name||'—'),esc(b.venue),chip(b.status),chip(b.payment),money(b.amount),money(b.advance),money(exp),money(num(b.amount)-exp),button('Edit','booking-edit','','',b.id)];
@@ -94,6 +261,7 @@ function editBooking(b){
   if(!data.customer.trim())throw new Error('Enter a customer name.');
   await change(d=>b?Object.assign(d.bookings.find(x=>x.id===b.id),data):d.bookings.push({id:id(),...data}),'Booking saved.');
  },'Save booking',true);
+ dialog.classList.add('booking-dialog');
  const inputs=$('form',dialog).elements;
  inputs.equipment.addEventListener('change',()=>{
   const item=state.equipment.find(e=>e.id===inputs.equipment.value);

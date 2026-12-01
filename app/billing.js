@@ -15,35 +15,89 @@ function settings(){
  button('Download local backup','backup','','export')+'</div></div>')+
  panel('Workbook import notes',state.diagnostics.length?table(['Finding','Client','Details','Amount'],state.diagnostics.map(d=>[esc(d.category),esc(d.client),esc(d.detail),d.amount==null?'—':money(d.amount)])):empty('No source notes.'));
 }
+let checkingDesktop=false, updateBusy=false, businessDirty=false;
 async function checkForDesktopUpdate(_, control){
- control.disabled=true;
+ if(checkingDesktop)return;
+ const manual=!!control;
  const status=$('#desktop-update-status');
- status.textContent='Checking GitHub…';
+ checkingDesktop=true;
+ if(control)control.disabled=true;
+ if(status)status.textContent='Checking GitHub…';
  try {
-  const update=await api('/api/updates/check','POST');
-  status.textContent=update.available?'Version '+update.version+' is available.':'MeowSheet '+update.current+' is up to date.';
-  if(update.available){
-   control.textContent='Download and restart';
-   control.dataset.action='install-update';
+  const desktop=await api('/api/updates');
+  if(desktop.pending){
+   if(manual||desktopCanPrompt())showRestartUpdate(desktop.pending);
+   else setTimeout(()=>checkForDesktopUpdate(),5000);
+   return;
   }
- }catch(error){status.textContent=error.message;}
- finally{control.disabled=false;}
+  const update=await api('/api/updates/check','POST');
+  if(status)status.textContent=update.available?'Version '+update.version+' is available.':'MeowSheet '+update.current+' is up to date.';
+  if(!update.available)return;
+  if(manual||desktopCanPrompt())showAvailableUpdate(update);
+  else {
+   const retry=setInterval(()=>{
+    if(!desktopCanPrompt())return;
+    clearInterval(retry);showAvailableUpdate(update);
+   },2500);
+  }
+ }catch(error){if(status)status.textContent=error.message;}
+ finally{checkingDesktop=false;if(control)control.disabled=false;}
 }
-async function installDesktopUpdate(_,control){
- const status=$('#desktop-update-status');
- if(saving){status.textContent='Wait for the current edit to finish saving.';return;}
- control.disabled=true;
- status.textContent='Downloading and verifying the update…';
+function desktopCanPrompt(){
+ return state&&!dialog.open&&!saving&&!businessDirty&&!document.activeElement?.matches('input,textarea,select');
+}
+function showAvailableUpdate(update){
+ modal('MeowSheet update found','<div class="update-heading"><span class="update-icon">'+icon('export')+
+  '</span><div><h3>MeowSheet '+esc(update.version)+'</h3><p>Current version '+esc(update.current)+'</p></div></div>'+
+  '<h3 class="notes-title">Release notes</h3><div class="release-notes">'+esc((update.notes||'No release notes were included.')
+   .replace(/^#{1,6}\s+/gm,'').replace(/\*\*/g,''))+'</div>',null);
+ const actions=$('.form-actions',dialog);
+ actions.innerHTML=button('Cancel','close')+button('Update','install-update','primary','export');
+}
+function showRestartUpdate(version){
+ modal('Update ready · '+version,'<p>The download has been verified. MeowSheet will finish saving the local workspace before it restarts.</p>'+
+  '<p class="update-hint">Shared workspace sync is not connected yet.</p>',null);
+ $('.form-actions',dialog).innerHTML=button('Later','close')+button('Sync and restart','restart-update','primary','refresh');
+}
+async function installDesktopUpdate(){
+ modal('Downloading update','<div class="update-heading"><span class="update-icon">'+icon('export')+
+  '</span><div><h3>Downloading and verifying</h3><p id="update-bytes">Connecting to GitHub…</p></div></div>'+
+  '<progress id="update-progress" class="update-progress" aria-label="Download progress" max="100"></progress>',null);
+ updateBusy=true;
+ $$('[data-action="close"]',dialog).forEach(b=>b.disabled=true);
+ const timer=setInterval(async()=>{
+  try{
+   const {received,total}=await api('/api/updates');
+   const bar=$('#update-progress',dialog), bytes=$('#update-bytes',dialog);
+   if(!bar||!bytes||!total)return;
+   const percent=Math.floor(received/total*100);
+   bar.value=percent;bytes.textContent=percent+'% · '+Math.ceil(received/1024)+' of '+Math.ceil(total/1024)+' KB';
+  }catch{}
+ },250);
  try{
   const result=await api('/api/updates/install','POST');
-  status.textContent='Version '+result.version+' downloaded. MeowSheet is restarting.';
- }catch(error){status.textContent=error.message;control.disabled=false;}
+  showRestartUpdate(result.version);
+ }catch(error){
+  modal('Update download failed','<p>'+esc(error.message)+'</p>',null);
+  $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Try again','install-update','primary','export'));
+ }finally{clearInterval(timer);updateBusy=false;}
+}
+async function restartDesktopUpdate(_,control){
+ const status=$('.error-text',dialog);
+ if(saving||businessDirty){status.textContent='Finish saving your edits, then open Desktop updates again.';return;}
+ control.disabled=true;updateBusy=true;
+ try{
+  await load();
+  if(!reachable)throw new Error('MeowSheet could not confirm the local workspace was saved.');
+  status.textContent='Local workspace saved. Restarting…';
+  await api('/api/updates/restart','POST');
+ }catch(error){status.textContent=error.message;control.disabled=false;updateBusy=false;}
 }
 function invoices(){
- return heading('Invoices','Browse the historical ledger and print new project invoices.',button('New invoice','invoice-workspace','primary','plus'))+
+ return heading(icon('file')+' Invoices','Browse the historical ledger and print new project invoices.',button('New invoice','invoice-workspace','primary','plus'))+
  panel('Invoice ledger · '+state.invoices.length,state.invoices.length?table(['Invoice','Client','Issued','Rows','Amount due at issue','Status',''],[...state.invoices].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(i=>[
   esc(i.number),esc(nameFor(i.client,i.sourceClient)),esc(fmtDate(i.date)),i.rowCount??i.lines?.length??0,money(i.total),chip(i.status),
-  '<div class="actions">'+button('View','view-invoice','','file',i.id)+(i.status==='Paid'||i.historical?'':button('Record payment','pay-invoice','tinted','cash',i.id))+'</div>'
+  '<div class="actions">'+button('View invoice','view-invoice','','file',i.id)+(i.status==='Paid'||i.historical?'':button('Record payment','pay-invoice','tinted','cash',i.id))+'</div>'
  ])):empty('No invoices yet.'));
 }
 function invoiceEditor(g){
@@ -117,16 +171,22 @@ function showInvoice(i){
 }
 function payInvoice(i){
  modal('Record payment · '+i.number,fields(input('Payment date','date',today(),{...dateField,...req})),async data=>{
-  await change(d=>{
-   const invoice=d.invoices.find(x=>x.id===i.id);
-   if(invoice.status==='Paid')return;
-   const linked=d.items.filter(r=>invoice.rowIds.includes(r.id));
-   const prior=sum(d.receipts.filter(r=>r.kind==='item'&&linked.some(x=>x.id===r.ref)),r=>r.amount);
-   recordPayment(d,{date:data.date,client:i.client,label:'Invoice '+i.number,amount:Math.max(0,i.total-prior),ref:i.id,kind:'invoice'});
-   invoice.status='Paid';invoice.paidDate=data.date;
-   for(const r of linked)if(r.status!=='Discarded')setStatus(d,r,'Paid',data.date,false);
-  },'Invoice payment recorded.');
+  await change(d=>settleInvoice(d,d.invoices.find(x=>x.id===i.id),data.date),'Invoice payment recorded.');
  },'Record payment');
+}
+function settleInvoice(d,invoice,date){
+ if(invoice.status==='Paid')return;
+ const linked=d.items.filter(r=>invoice.rowIds.includes(r.id));
+ const prior=sum(linked,r=>{
+  const item=d.receipts.find(p=>p.kind==='item'&&p.ref===r.id);
+  if(item)return item.amount;
+  return r.status==='Paid'||d.receipts.some(p=>p.kind==='group'&&p.rowIds?.includes(r.id))?
+   Math.max(0,effective(r,d)-num(r.advance)):0;
+ });
+ recordPayment(d,{date,client:invoice.client,label:'Invoice '+invoice.number,amount:round(Math.max(0,invoice.total-prior)),
+  ref:invoice.id,kind:'invoice'});
+ invoice.status='Paid';invoice.paidDate=date;
+ for(const r of linked)if(r.status!=='Discarded')setStatus(d,r,'Paid',date,false);
 }
 async function connectionDialog(){
  const source=await api('/api/supabase');

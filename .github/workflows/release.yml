@@ -35,4 +35,4 @@ jobs:
         run: |
           $assets = @('release/MeowSheet-Update.json')
           if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
-          gh release create "$env:GITHUB_REF_NAME" @assets --verify-tag --generate-notes --title "MeowSheet Desktop $env:GITHUB_REF_NAME"
+          gh release create "$env:GITHUB_REF_NAME" @assets --verify-tag --notes-from-tag --title "MeowSheet Desktop $env:GITHUB_REF_NAME"
