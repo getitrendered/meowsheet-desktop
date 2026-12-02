@@ -246,12 +246,16 @@ function paintSelection(){
   $('[data-select]',row).checked=checked;
  }
 }
+function groupQuantityProgress(rows){
+ const units=rows.map(inlineRow);
+ return sum(units.filter(accepted),r=>r.qty)+'/'+sum(units,r=>r.qty)+' complete';
+}
 function worksheetGroup(g,members){
  const isolated=isolation?.id===g.id, closed=!isolated&&folded.has(g.id), active=activeGroupRows(g);
  const completed=active.filter(accepted).length, paid=active.filter(r=>r.status==='Paid').length;
  return '<tr class="group-row" data-sheet-group="'+esc(g.id)+'" tabindex="-1"><td colspan="10"><div class="group-head">'+
    (isolated||!members.length?'':button(closed?'Expand':'Collapse','fold','icon',closed?'chevron':'down',g.id))+
-   '<strong title="'+esc(g.name)+'">'+esc(g.name)+'</strong><small>'+completed+'/'+active.length+' complete · '+(g.deal==null?'Total ':'Agreed ')+'<span data-group-amount>'+money(groupValue(g))+'</span></small><div class="actions">'+
+   '<strong title="'+esc(g.name)+'">'+esc(g.name)+'</strong><small><span data-group-progress>'+groupQuantityProgress(active)+'</span> · '+(g.deal==null?'Total ':'Agreed ')+'<span data-group-amount>'+money(groupValue(g))+'</span></small><div class="actions">'+
    button('Select all','select-group','','',g.id,!members.length)+button('Create invoice','invoice','tinted','',g.id,!active.length)+
    (isolated?'':button('Isolate','isolate-group','tinted','',g.id))+
    button('Mark sent','group-sent','','',g.id,completed===active.length)+button('Mark paid','group-paid','','',g.id,paid===active.length)+groupStatusControl(g,active.length&&paid<active.length)+
@@ -490,7 +494,10 @@ async function flushInlineEdits(overwrite=false){
   for(const header of $$('[data-sheet-group]',view)){
    if(!groupIds.has(header.dataset.sheetGroup))continue;
    const group=state.groups.find(g=>g.id===header.dataset.sheetGroup);
-   if(group)$('[data-group-amount]',header).textContent=money(groupValue(group));
+   if(group){
+    $('[data-group-amount]',header).textContent=money(groupValue(group));
+    $('[data-group-progress]',header).textContent=groupQuantityProgress(activeGroupRows(group));
+   }
   }
   if(inlineEdits.size)return flushInlineEdits();
   inlineNeedsPaint=true;
@@ -533,6 +540,11 @@ function editCell(button){
    button.title=text;button.textContent=text||'—';
    const total=button.closest('[data-row]')?.querySelector('[data-work-total]');
    if(total)total.textContent=money(valueOf(preview));
+   if(field==='qty'&&r.group){
+    const header=$$('[data-sheet-group]',view).find(row=>row.dataset.sheetGroup===r.group);
+    const group=state.groups.find(g=>g.id===r.group);
+    if(header&&group)$('[data-group-progress]',header).textContent=groupQuantityProgress(activeGroupRows(group));
+   }
    if(selected.has(r.id))paintSelectionTotal();
    if(mode==='shared-offline')inlineSaveFailed=true;
    syncBadge();
