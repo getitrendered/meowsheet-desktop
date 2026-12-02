@@ -107,9 +107,9 @@ function markGroupPaid(g){
    const current=d.groups.find(x=>x.id===g.id);
    const rows=activeGroupRows(current,d), ids=new Set(rows.map(r=>r.id));
    const {receipts,invoices,historical}=groupPaymentLinks(d,current);
-   const open=invoices.filter(i=>i.status!=='Paid');
+   const open=invoices.filter(i=>!i.deletedAt&&i.status!=='Paid');
    const openIds=new Set(open.map(i=>i.id));
-   const mixed=d.invoices.find(i=>i.status!=='Paid'&&!openIds.has(i.id)&&i.rowIds?.some(key=>ids.has(key)));
+   const mixed=d.invoices.find(i=>!i.deletedAt&&i.status!=='Paid'&&!openIds.has(i.id)&&i.rowIds?.some(key=>ids.has(key)));
    if(mixed)throw new Error('Invoice '+mixed.number+' includes other work. Record its payment from Invoices first.');
    if(historical)historical.groupRef=g.id;
    const activeInvoices=open.filter(i=>i.rowIds.some(key=>rows.some(r=>r.id===key&&r.status!=='Paid')));

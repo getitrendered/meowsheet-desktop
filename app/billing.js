@@ -196,10 +196,11 @@ async function restartDesktopUpdate(_,control){
  }catch(error){status.textContent=error.message;control.disabled=false;updateBusy=false;}
 }
 function invoices(){
+ const entries=state.invoices.filter(i=>!i.deletedAt);
  return heading(icon('file')+' Invoices','Browse the historical ledger and print new project invoices.',button('New invoice','invoice-workspace','primary','plus'))+
- panel('Invoice ledger · '+state.invoices.length,state.invoices.length?table(['Invoice','Client','Issued','Rows','Amount due at issue','Status',''],[...state.invoices].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(i=>[
+ panel('Invoice ledger · '+entries.length,entries.length?table(['Invoice','Client','Issued','Rows','Amount due at issue','Status',''],entries.sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(i=>[
   esc(i.number),esc(nameFor(i.client,i.sourceClient)),esc(fmtDate(i.date)),i.rowCount??i.lines?.length??0,money(i.total),chip(i.status),
-  '<div class="actions">'+button('View invoice','view-invoice','','file',i.id)+button('Edit','edit-invoice','','',i.id)+(i.status==='Paid'||i.historical?'':button('Record payment','pay-invoice','tinted','cash',i.id))+'</div>'
+  '<div class="actions">'+button('View invoice','view-invoice','','file',i.id)+button('Edit','edit-invoice','','',i.id)+(i.status==='Paid'||i.historical?'':button('Record payment','pay-invoice','tinted','cash',i.id))+button('Delete','delete-invoice','danger','',i.id)+'</div>'
  ])):empty('No invoices yet.'));
 }
 function invoiceEditor(g){
@@ -258,10 +259,31 @@ function invoiceEditor(g){
 function invoiceCustomer(invoice,workspace=state){
  return invoice.customer||workspace.clients.find(c=>c.id===invoice.client)||{name:invoice.sourceClient};
 }
+function invoiceHasPayment(invoice,workspace){
+ return invoice.status==='Paid'||workspace.receipts.some(r=>receiptInvoice(r,workspace.invoices)?.id===invoice.id);
+}
+function deleteInvoice(invoice){
+ if(!invoice||invoice.deletedAt)return;
+ modal('Delete invoice '+invoice.number+'?',
+  '<p>This removes the invoice from the ledger. Worksheet rows and any recorded payments are kept. Unpaid work linked only to this invoice can be invoiced again.</p>',
+  async()=>{
+   await change(d=>{
+    const current=d.invoices.find(i=>i.id===invoice.id);
+    if(!current||current.deletedAt)throw new Error('This invoice is no longer available.');
+    current.deletedAt=new Date().toISOString();
+    if(invoiceHasPayment(current,d))return;
+    const linked=new Set(current.rowIds||[]);
+    for(const row of d.items){
+     if(!linked.has(row.id)||row.status==='Paid')continue;
+     if(!d.invoices.some(i=>i.id!==current.id&&i.rowIds?.includes(row.id)&&(!i.deletedAt||invoiceHasPayment(i,d))))row.onInvoice=false;
+    }
+   },'Invoice deleted.');
+  },'Delete invoice');
+}
 function editInvoice(invoice){
- if(!invoice)return;
+ if(!invoice||invoice.deletedAt)return;
  const customer=invoiceCustomer(invoice);
- const editableAmounts=(i,d)=>i.status!=='Paid'&&!d.receipts.some(r=>receiptInvoice(r,d.invoices)?.id===i.id);
+ const editableAmounts=(i,d)=>!invoiceHasPayment(i,d);
  const amounts=editableAmounts(invoice,state);
  const layout=invoice.layout||'Breakdown';
  const taxRate=invoice.taxRate??0;
@@ -285,7 +307,7 @@ function editInvoice(invoice){
    let saved;
    await change(d=>{
     const current=d.invoices.find(i=>i.id===invoice.id);
-    if(!current)throw new Error('This invoice is no longer available.');
+    if(!current||current.deletedAt)throw new Error('This invoice is no longer available.');
     if(changedAmounts){
      if(!editableAmounts(current,d))throw new Error('A payment has been recorded. Open the invoice again to review it.');
      const tax=round(num(current.subtotal)*rate/100);
@@ -306,6 +328,7 @@ function editInvoice(invoice){
  showLabel();
 }
 function showInvoice(i){
+ if(!i||i.deletedAt)return;
  const issuer=i.business||{business:state.settings.business||'Get It Rendered'}, c=invoiceCustomer(i);
  const info=(data,keys)=>keys.filter(([k])=>data[k]).map(([k,label])=>(label?label+' ':'')+data[k]).join('\n');
  const lines=Array.isArray(i.lines)?i.lines:[];
@@ -329,7 +352,7 @@ function showInvoice(i){
   (i.advance?line('Advance received',-i.advance):'')+line(i.status==='Paid'?'Invoice amount':'Amount due',i.total)+'</div>'+
   (bank?'<div class="invoice-bank"><strong>Payment details</strong><br>'+esc(bank)+'</div>':'')+
   (issuer.invoiceNotes?'<p class="invoice-bank">'+esc(issuer.invoiceNotes)+'</p>':'')+'</article>',null,'',true);
- $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Edit invoice','edit-invoice','','',i.id)+button('Print / Save PDF','print','primary','file'));
+ $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Edit invoice','edit-invoice','','',i.id)+button('Delete invoice','delete-invoice','danger','',i.id)+button('Print / Save PDF','print','primary','file'));
 }
 function payInvoice(i){
  modal('Record payment · '+i.number,fields(input('Payment date','date',today(),{...dateField,...req})),async data=>{
@@ -337,6 +360,7 @@ function payInvoice(i){
  },'Record payment');
 }
 function settleInvoice(d,invoice,date){
+ if(!invoice||invoice.deletedAt)throw new Error('This invoice is no longer available.');
  if(invoice.status==='Paid')return;
  const linked=d.items.filter(r=>invoice.rowIds.includes(r.id));
  const prior=sum(linked,r=>{

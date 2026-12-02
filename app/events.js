@@ -219,6 +219,7 @@ const actionHandlers={
  'invoice-workspace':()=>{go('Worksheet');notify('Select work rows or use Create invoice on a project group.');},
  'invoice-selection':()=>invoiceEditor(),'view-invoice':key=>showInvoice(findRecord(state.invoices,key)),'pay-invoice':key=>payInvoice(findRecord(state.invoices,key)),
  'edit-invoice':key=>editInvoice(findRecord(state.invoices,key)),
+ 'delete-invoice':key=>deleteInvoice(findRecord(state.invoices,key)),
  'open-group':key=>{
   const g=findRecord(state.groups,key);
   folded.delete(key);switchClient(g.client);
