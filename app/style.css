@@ -108,6 +108,8 @@ body{background:#f6f9f6}
 .workbook-title h1,.client-title{color:#2e4d3f}.client-title:hover{background:#eaf6ed;color:#145e3b}
 .workbook-bar,.workbook .toolbar{border-bottom-color:#dce6dd}
 .workbook .toolbar{background:#fbfdfb}.worksheet-tools{flex:1}
+.isolated-workbook .clients-bar{display:none}
+.workbook-title .isolated-title{font-size:18px;color:#163f2d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .selection-total{padding:5px 9px;border:1px solid #c4e1cc;border-radius:8px;background:#e8f5ea;color:#16613e;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tool-divider{width:1px;height:20px;margin-inline:3px;background:#dce8df}
 .button{border-color:#dbe6df}.button:hover{background:#f1f8f2;border-color:#c3ddc9}
@@ -128,6 +130,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .worksheet .group-row:focus td{background:#dbf2e2}
 .worksheet .group-head strong,.worksheet .group-head small{white-space:nowrap}.worksheet .group-head small{color:#56775f;font-weight:500}
 .worksheet .group-head .actions{gap:3px;flex-wrap:nowrap}.worksheet .group-head .button{font-size:10.5px;padding:3px 6px}
+.worksheet .group-head strong{max-width:26vw;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1250px){.worksheet .group-head .actions{flex-wrap:wrap;justify-content:flex-end}}
 .worksheet .group-head .button.icon{padding-inline:5px}
 .draft-row .draft-cell::placeholder{color:#7e9187}.draft-row .draft-cell:focus{outline:1px solid #84bb9c;outline-offset:0}
 .worksheet .sent{background:#fff1d2;color:#8c5209}

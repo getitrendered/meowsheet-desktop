@@ -11,8 +11,8 @@ function exportRows(){
 }
 function switchClient(cid){
  if(!state.clients.some(c=>c.id===cid))return;
- if(page!=='Worksheet'||clientId!==cid)rememberView();
- clientId=cid;query='';filter='';drafts=24;selected.clear();lastSelected='';go('Worksheet',false);
+ if(page!=='Worksheet'||clientId!==cid||isolation)rememberView();
+ clientId=cid;isolation=null;query='';filter='';drafts=24;selected.clear();lastSelected='';go('Worksheet',false);
 }
 function deleteRows(){
  const ids=new Set(selected);
@@ -193,6 +193,7 @@ window.openDesktopNotification=kind=>go(kind==='notice'?'Notice Board':'Settings
 const actionHandlers={
  retry:()=>load(true),close:()=>dialog.close(),back:goBack,row:()=>addRow(),cell:(_,b)=>editCell(b),
  multiple:()=>clientId?addMultiple():editClient(),smart:smartUpdate,group:()=>groupEditor(false),'add-group':()=>groupEditor(true),
+ 'create-empty-group':()=>groupEditor(false,true),'isolate-group':isolateGroup,'exit-isolation':exitIsolation,
  'row-actions':rowActions,'delete-rows':deleteRows,above:key=>addRow('above',key),below:key=>addRow('below',key),
  'move-up':key=>moveRow(key,-1),'move-down':key=>moveRow(key,1),export:exportRows,
  switch:switchClient,'client-worksheet':switchClient,'new-client':()=>editClient(),
