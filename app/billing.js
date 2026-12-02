@@ -199,7 +199,7 @@ function invoices(){
  return heading(icon('file')+' Invoices','Browse the historical ledger and print new project invoices.',button('New invoice','invoice-workspace','primary','plus'))+
  panel('Invoice ledger · '+state.invoices.length,state.invoices.length?table(['Invoice','Client','Issued','Rows','Amount due at issue','Status',''],[...state.invoices].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(i=>[
   esc(i.number),esc(nameFor(i.client,i.sourceClient)),esc(fmtDate(i.date)),i.rowCount??i.lines?.length??0,money(i.total),chip(i.status),
-  '<div class="actions">'+button('View invoice','view-invoice','','file',i.id)+(i.status==='Paid'||i.historical?'':button('Record payment','pay-invoice','tinted','cash',i.id))+'</div>'
+  '<div class="actions">'+button('View invoice','view-invoice','','file',i.id)+button('Edit','edit-invoice','','',i.id)+(i.status==='Paid'||i.historical?'':button('Record payment','pay-invoice','tinted','cash',i.id))+'</div>'
  ])):empty('No invoices yet.'));
 }
 function invoiceEditor(g){
@@ -255,8 +255,58 @@ function invoiceEditor(g){
  form.elements.include?.addEventListener('change',()=>{advance.value=sum(usable.filter(r=>accepted(r)||form.elements.include.checked),r=>r.advance);summary();});
  summary();
 }
+function invoiceCustomer(invoice,workspace=state){
+ return invoice.customer||workspace.clients.find(c=>c.id===invoice.client)||{name:invoice.sourceClient};
+}
+function editInvoice(invoice){
+ if(!invoice)return;
+ const customer=invoiceCustomer(invoice);
+ const editableAmounts=(i,d)=>i.status!=='Paid'&&!d.receipts.some(r=>receiptInvoice(r,d.invoices)?.id===i.id);
+ const amounts=editableAmounts(invoice,state);
+ const layout=invoice.layout||'Breakdown';
+ const taxRate=invoice.taxRate??0;
+ modal('Edit invoice · '+invoice.number,
+  fields(input('Invoice date','date',invoice.date,{...dateField,...req}),
+   input('Invoice layout','layout',layout,{list:['Breakdown','Lump sum']}),
+   input('Lump sum label','label',invoice.label||'',full),
+   input('Bill to name','invoiceName',customer.invoiceName||customer.name,{...full,...req}),
+   input('Billing address','address',customer.address,{...full,type:'textarea'}),
+   input('Billing email','email',customer.email),input('Billing phone','phone',customer.phone),
+   input('Customer PAN','pan',customer.pan),input('Customer GSTIN','gstin',customer.gstin),
+   ...(amounts?[input('Tax rate (%)','taxRate',taxRate,{...number,...req}),
+    input('Advance received (₹)','advance',invoice.advance??0,{...number,...req})]:[]))+
+  (amounts?'':'<p class="dialog-note">Payment is recorded. Edit the received amount or paid date in Revenue.</p>'),async data=>{
+   const name=data.invoiceName.trim(), label=(data.label??invoice.label??'').trim();
+   if(!name)throw new Error('Enter the bill-to name.');
+   if(data.layout==='Lump sum'&&!label)throw new Error('Enter the lump sum label.');
+   const rate=Number(data.taxRate), enteredAdvance=Number(data.advance), advance=round(enteredAdvance);
+   const changedAmounts=amounts&&(rate!==Number(taxRate)||advance!==num(invoice.advance));
+   if(amounts&&(!Number.isFinite(rate)||rate<0||rate>100||!Number.isFinite(enteredAdvance)||enteredAdvance<0))throw new Error('Enter a tax rate from 0 to 100 and a valid advance.');
+   let saved;
+   await change(d=>{
+    const current=d.invoices.find(i=>i.id===invoice.id);
+    if(!current)throw new Error('This invoice is no longer available.');
+    if(changedAmounts){
+     if(!editableAmounts(current,d))throw new Error('A payment has been recorded. Open the invoice again to review it.');
+     const tax=round(num(current.subtotal)*rate/100);
+     const total=round(num(current.subtotal)-num(current.discount)+tax-advance);
+     if(total<0)throw new Error('Advance exceeds the invoice amount.');
+     Object.assign(current,{taxRate:rate,tax,advance,total});
+    }
+    const billing={...invoiceCustomer(current,d),invoiceName:name};
+    for(const key of ['address','email','phone','pan','gstin'])billing[key]=data[key].trim();
+    Object.assign(current,{date:data.date,layout:data.layout,label,customer:billing});
+    saved=current;
+   },'Invoice updated.');
+   setTimeout(()=>showInvoice(saved),0);
+  },'Save changes',true);
+ const form=$('form',dialog), label=form.elements.label;
+ const showLabel=()=>{label.disabled=form.elements.layout.value!=='Lump sum';label.closest('label').hidden=label.disabled;};
+ form.elements.layout.addEventListener('change',showLabel);
+ showLabel();
+}
 function showInvoice(i){
- const issuer=i.business||{business:state.settings.business||'Get It Rendered'}, c=i.customer||state.clients.find(x=>x.id===i.client)||{name:i.sourceClient};
+ const issuer=i.business||{business:state.settings.business||'Get It Rendered'}, c=invoiceCustomer(i);
  const info=(data,keys)=>keys.filter(([k])=>data[k]).map(([k,label])=>(label?label+' ':'')+data[k]).join('\n');
  const lines=Array.isArray(i.lines)?i.lines:[];
  const billing=i.layout==='Lump sum'?table(['Description','Amount'],[[esc(i.label),money(i.subtotal)]]):lines.length?
@@ -279,7 +329,7 @@ function showInvoice(i){
   (i.advance?line('Advance received',-i.advance):'')+line(i.status==='Paid'?'Invoice amount':'Amount due',i.total)+'</div>'+
   (bank?'<div class="invoice-bank"><strong>Payment details</strong><br>'+esc(bank)+'</div>':'')+
   (issuer.invoiceNotes?'<p class="invoice-bank">'+esc(issuer.invoiceNotes)+'</p>':'')+'</article>',null,'',true);
- $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Print / Save PDF','print','primary','file'));
+ $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Edit invoice','edit-invoice','','',i.id)+button('Print / Save PDF','print','primary','file'));
 }
 function payInvoice(i){
  modal('Record payment · '+i.number,fields(input('Payment date','date',today(),{...dateField,...req})),async data=>{
