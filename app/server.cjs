@@ -42,13 +42,13 @@ function saveBackup(scope,version,body,kind='daily'){
   addBackup.run(crypto.randomUUID(),scope,day,now.toISOString(),kind,version,body);
   if(kind==='daily')dailyBackedUp.set(scope,day);
 }
-function recoverInvoiceLines(workbook){
+function recoverInvoiceDetails(workspace){
   const result=new Map();
-  if(!workbook)return result;
-  const {items,invoices}=JSON.parse(workbook);
+ const {items,invoices}=workspace;
+ const explicitlyLinked=new Set(invoices.flatMap(i=>i.rowIds||[]));
   const pools=new Map();
   for(const r of items){
-    if(!r.onInvoice||r.status==='Discarded')continue;
+    if(!r.onInvoice||r.status==='Discarded'||explicitlyLinked.has(r.id))continue;
     const key=r.client+'|'+(r.group||'');
     if(!pools.has(key))pools.set(key,[]);
     pools.get(key).push(r);
@@ -68,14 +68,18 @@ function recoverInvoiceLines(workbook){
   for(const rows of matches.values())for(const r of rows)counts.set(r.id,(counts.get(r.id)||0)+1);
   for(const [invoice,rows] of matches){
     if(rows.some(r=>counts.get(r.id)!==1))continue;
-    result.set(invoice,rows.map(r=>({service:r.service,qty:r.qty,rate:r.rate,amount:r.quoted})));
+    result.set(invoice,{rowIds:rows.map(r=>r.id),lines:rows.map(r=>({service:r.service,qty:r.qty,rate:r.rate,amount:r.quoted}))});
   }
   return result;
 }
-const recoveredInvoices=recoverInvoiceLines(originalWorkbook);
+const recoveredInvoices=originalWorkbook?recoverInvoiceDetails(JSON.parse(originalWorkbook)):null;
 function addRecoveredInvoices(state){
+  const details=recoveredInvoices??recoverInvoiceDetails(state);
   for(const invoice of state.invoices){
-    if(invoice.historical&&!invoice.lines&&recoveredInvoices.has(invoice.id))invoice.lines=recoveredInvoices.get(invoice.id);
+    const recovered=details.get(invoice.id);
+    if(!invoice.historical||!recovered)continue;
+    invoice.lines??=recovered.lines;
+    invoice.recoveredRowIds??=recovered.rowIds;
   }
   return state;
 }

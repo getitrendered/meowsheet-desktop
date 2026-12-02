@@ -207,8 +207,8 @@ function invoiceEditor(g){
  const group=g||null;
  const selectedIds=new Set(selected);
  const rows=group?activeGroupRows(group):clientRows().filter(r=>selectedIds.has(r.id)&&r.status!=='Discarded');
- const usable=rows.filter(r=>!r.onInvoice), waiting=usable.filter(r=>!accepted(r));
- if(!usable.length){notify('No uninvoiced, non-discarded work rows are available.');return;}
+ const usable=rows.filter(r=>canInvoiceRow(r,state)), waiting=usable.filter(r=>!accepted(r));
+ if(!usable.length){notify(rows.length?'These rows are already invoiced or have a recorded payment.':'Select non-discarded work rows to create an invoice.');return;}
  const c=state.clients.find(c=>c.id===(group?.client||clientId));
  const already=rows.length-usable.length;
  const described=waiting.length?'<div class="dialog-note">'+waiting.length+' rows are Pending, Working or Changes.<br>'+waiting.map(r=>esc(r.service)+' ('+esc(r.status)+')').join(' · ')+'</div>':'';
@@ -227,7 +227,8 @@ function invoiceEditor(g){
    let invoice;
    await change(d=>{
     const chosen=new Set(billing.map(r=>r.id));
-    const live=d.items.filter(r=>chosen.has(r.id));
+    const live=d.items.filter(r=>chosen.has(r.id)&&r.status!=='Discarded'&&canInvoiceRow(r,d));
+    if(live.length!==chosen.size)throw new Error('Invoice eligibility changed. Reopen the invoice editor to review the rows.');
     for(const r of live)if(!accepted(r))r.status='Sent';
     const quote=sum(live,valueOf), subtotal=group?.deal!=null&&live.length===rows.length?group.deal:sum(live,r=>effective(r,d));
     const tax=round(subtotal*num(data.taxRate)/100), advance=num(data.advance), total=round(subtotal+tax-advance);
@@ -262,6 +263,12 @@ function invoiceCustomer(invoice,workspace=state){
 function invoiceHasPayment(invoice,workspace){
  return invoice.status==='Paid'||workspace.receipts.some(r=>receiptInvoice(r,workspace.invoices)?.id===invoice.id);
 }
+const invoiceRowIds=invoice=>invoice.rowIds||invoice.recoveredRowIds||[];
+function canInvoiceRow(row,workspace){
+ const linked=workspace.invoices.filter(i=>invoiceRowIds(i).includes(row.id));
+ if(linked.some(i=>!i.deletedAt||invoiceHasPayment(i,workspace)))return false;
+ return !row.onInvoice||(row.status!=='Paid'&&linked.length>0);
+}
 function deleteInvoice(invoice){
  if(!invoice||invoice.deletedAt)return;
  modal('Delete invoice '+invoice.number+'?',
@@ -272,10 +279,10 @@ function deleteInvoice(invoice){
     if(!current||current.deletedAt)throw new Error('This invoice is no longer available.');
     current.deletedAt=new Date().toISOString();
     if(invoiceHasPayment(current,d))return;
-    const linked=new Set(current.rowIds||[]);
+    const linked=new Set(invoiceRowIds(current));
     for(const row of d.items){
      if(!linked.has(row.id)||row.status==='Paid')continue;
-     if(!d.invoices.some(i=>i.id!==current.id&&i.rowIds?.includes(row.id)&&(!i.deletedAt||invoiceHasPayment(i,d))))row.onInvoice=false;
+     if(canInvoiceRow(row,d))row.onInvoice=false;
     }
    },'Invoice deleted.');
   },'Delete invoice');
