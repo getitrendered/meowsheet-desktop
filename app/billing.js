@@ -334,32 +334,52 @@ function editInvoice(invoice){
  form.elements.layout.addEventListener('change',showLabel);
  showLabel();
 }
-function showInvoice(i){
- if(!i||i.deletedAt)return;
+function invoiceDocument(i,layout){
+ const lumpSum=layout==='Lump sum';
+ const title=i.label||state.groups.find(g=>g.id===i.group)?.name||'Design services';
  const issuer=i.business||{business:state.settings.business||'Get It Rendered'}, c=invoiceCustomer(i);
  const info=(data,keys)=>keys.filter(([k])=>data[k]).map(([k,label])=>(label?label+' ':'')+data[k]).join('\n');
  const lines=Array.isArray(i.lines)?i.lines:[];
- const billing=i.layout==='Lump sum'?table(['Description','Amount'],[[esc(i.label),money(i.subtotal)]]):lines.length?
+ const billing=lumpSum?table(['Description','Amount'],[[esc(title),money(i.subtotal)]]):lines.length?
   table(['Description','Qty','Unit price','Amount'],lines.map(l=>[esc(l.service),esc(l.qty),money(l.rate),money(l.amount)])):
   table(['Description','Amount'],[['Recorded invoice subtotal',money(i.subtotal)]]);
- const source=i.historical?(lines.length?'Line items reconstructed from the original worksheet export.':
-  'The export records '+esc(i.rowCount)+' billed '+(Number(i.rowCount)===1?'row':'rows')+'. The individual services could not be matched uniquely.'):'';
+ const source=i.historical&&!lumpSum&&!lines.length?
+  'The export records '+esc(i.rowCount)+' billed '+(Number(i.rowCount)===1?'row':'rows')+'. The individual services could not be matched uniquely.':'';
  const lineTotal=i.quote??(lines.length&&i.historical?sum(lines,l=>l.amount):i.subtotal);
  const adjustment=i.adjustment??(i.historical?round(num(i.subtotal)-num(lineTotal)):0);
  const line=(label,value)=>'<div><span>'+label+'</span><strong>'+money(value)+'</strong></div>';
  const bank=info(i.payment??issuer,[['bank','Bank'],['beneficiary','Account holder'],['account','Account'],['ifsc','IFSC'],['upi','UPI']]);
- modal(i.number,'<article class="invoice-sheet"><div class="invoice-masthead"><div class="invoice-logo">'+
+ return '<article class="invoice-sheet"><div class="invoice-masthead"><div class="invoice-logo">'+
   (invoiceBrandPreview(state.settings.invoiceLogo||issuer.invoiceLogo)||esc(issuer.business||'Get It Rendered'))+'</div><div class="invoice-reference"><h1>Invoice</h1><strong>'+esc(i.number)+'</strong>'+chip(i.status)+'</div></div>'+
   '<p class="invoice-dates">Issued '+esc(fmtDate(i.date))+(i.paidDate&&i.paidDate!=='—'?' · Paid '+esc(fmtDate(i.paidDate)):'')+
   '</p><div class="document-meta"><div><strong>From</strong><p>'+esc(info(issuer,[['business',''],['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div>'+
   '<div><strong>Bill to</strong><p>'+esc(c.invoiceName||c.name||'')+'\n'+esc(info(c,[['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div></div>'+
-  billing+(source?'<p class="invoice-source">'+source+'</p>':'')+'<div class="invoice-totals">'+(i.layout==='Lump sum'?'':line('Subtotal',lineTotal))+
-  (i.layout!=='Lump sum'&&adjustment?line('Project deal adjustment',adjustment):'')+(i.discount?line('Discount',-i.discount):'')+
+  billing+(source?'<p class="invoice-source">'+source+'</p>':'')+'<div class="invoice-summary">'+
+  (bank?'<div class="invoice-bank"><strong>Payment details</strong><br>'+esc(bank)+'</div>':'<div></div>')+
+  '<div class="invoice-totals">'+(lumpSum?'':line('Subtotal',lineTotal))+
+  (!lumpSum&&adjustment?line('Project deal adjustment',adjustment):'')+(i.discount?line('Discount',-i.discount):'')+
   (i.tax?line('Tax ('+esc(i.taxRate)+'%)',i.tax):'')+
   (i.advance?line('Advance received',-i.advance):'')+line(i.status==='Paid'?'Invoice amount':'Amount due',i.total)+'</div>'+
-  (bank?'<div class="invoice-bank"><strong>Payment details</strong><br>'+esc(bank)+'</div>':'')+
-  (issuer.invoiceNotes?'<p class="invoice-bank">'+esc(issuer.invoiceNotes)+'</p>':'')+'</article>',null,'',true);
- $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Edit invoice','edit-invoice','','',i.id)+button('Delete invoice','delete-invoice','danger','',i.id)+button('Print / Save PDF','print','primary','file'));
+  (issuer.invoiceNotes?'<p class="invoice-bank invoice-notes">'+esc(issuer.invoiceNotes)+'</p>':'')+'</div></article>';
+}
+function showInvoice(i){
+ if(!i||i.deletedAt)return;
+ modal(i.number,invoiceDocument(i,i.layout),null,'',true);
+ $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Edit invoice','edit-invoice','','',i.id)+
+  button('Delete invoice','delete-invoice','danger','',i.id)+button('Download breakdown','invoice-breakdown','tinted','file',i.id)+
+  button('Download lump sum','invoice-lump-sum','primary','file',i.id));
+}
+async function downloadInvoice(id,layout,control){
+ const invoice=findRecord(state.invoices,id);
+ if(!invoice||invoice.deletedAt)return;
+ control.disabled=true;
+ try{
+  const response=await fetch('/api/invoice-pdf',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({document:invoiceDocument(invoice,layout)})});
+  if(!response.ok)throw new Error((await response.json()).error||'Could not create the invoice PDF.');
+  const filename=('Get It Rendered - '+invoice.number+' - '+layout).replace(/[<>:"/\\|?*]+/g,'-');
+  exportFile(filename+'.pdf',await response.blob(),'application/pdf');
+ }finally{control.disabled=false;}
 }
 function payInvoice(i){
  modal('Record payment · '+i.number,fields(input('Payment date','date',today(),{...dateField,...req})),async data=>{

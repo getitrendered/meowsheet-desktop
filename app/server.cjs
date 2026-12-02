@@ -2,6 +2,9 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {execFile} = require('node:child_process');
+const {promisify} = require('node:util');
+const {pathToFileURL} = require('node:url');
 const { DatabaseSync } = require('node:sqlite');
 const updates = require('./update.cjs');
 const version = require('./version.json').version;
@@ -259,6 +262,41 @@ async function getBody(req, limit=16*1024*1024) {
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
+const runPdfBrowser=promisify(execFile);
+let exportingInvoice=false;
+async function invoicePdf(req,res){
+  const {document}=await getBody(req,4*1024*1024);
+  if(typeof document!=='string'||!document.startsWith('<article class="invoice-sheet">'))
+    return json(res,400,{error:'Invalid invoice document.'});
+  if(exportingInvoice)return json(res,409,{error:'Wait for the current invoice download to finish.'});
+  const browser=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA].filter(Boolean)
+    .flatMap(root=>['Microsoft/Edge/Application/msedge.exe','Google/Chrome/Application/chrome.exe'].map(file=>path.join(root,file)))
+    .find(file=>fs.existsSync(file));
+  if(!browser)return json(res,503,{error:'Install Microsoft Edge or Google Chrome to download invoice PDFs.'});
+  exportingInvoice=true;
+  let folder;
+  try{
+    folder=await fs.promises.mkdtemp(path.join(directory,'invoice-pdf-'));
+    const html=path.join(folder,'invoice.html'), pdf=path.join(folder,'invoice.pdf');
+    const css=await fs.promises.readFile(path.join(__dirname,'style.css'),'utf8');
+    await fs.promises.writeFile(html,'<!doctype html><html lang="en" class="invoice-export"><meta charset="utf-8">'+
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; form-action \'none\'; base-uri \'none\'">'+
+      '<title>Get It Rendered</title><style>'+css+'</style><body>'+document+'</body></html>');
+    await runPdfBrowser(browser,['--headless','--disable-gpu','--disable-background-networking','--no-first-run',
+      '--no-pdf-header-footer','--user-data-dir='+path.join(folder,'profile'),'--print-to-pdf='+pdf,pathToFileURL(html).href],
+      {windowsHide:true,timeout:30000});
+    const file=await fs.promises.readFile(pdf);
+    if(file.subarray(0,5).toString()!=='%PDF-')throw new Error('Invalid PDF.');
+    res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'no-store'});
+    res.end(file);
+  }catch{
+    if(!res.headersSent)return json(res,503,{error:'Could not create the invoice PDF. Please try again.'});
+    res.end();
+  }finally{
+    exportingInvoice=false;
+    if(folder)await fs.promises.rm(folder,{recursive:true,force:true,maxRetries:5}).catch(()=>{});
+  }
+}
 async function readSupabase(req,res){
   if(!source)return json(res,404,{error:'This installation has no Supabase read-only connection configured.'});
   const {table,token}=await getBody(req,12000);
@@ -314,6 +352,7 @@ const server=http.createServer(async (req,res)=>{
       return json(res,401,{error:'Open MeowSheet from its Windows launcher.'});
     if(req.method!=='GET' && req.headers.origin && req.headers.origin!=='http://127.0.0.1:'+port)
       return json(res,403,{error:'Invalid desktop origin.'});
+    if(req.method==='POST'&&url.pathname==='/api/invoice-pdf')return await invoicePdf(req,res);
     if(url.pathname==='/api/workspace' && req.method==='GET') {
       const code=setting.get('shared')?.value;
       if(code){

@@ -207,6 +207,10 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
 .invoice-sheet .document-meta{padding:11px 13px;background:#f4f8f5;border-radius:8px}
 .invoice-sheet .data-table th{background:#eaf4ed;color:#315a43}.invoice-sheet .data-table td:not(:first-child),.invoice-sheet .data-table th:not(:first-child){text-align:right}
 .invoice-source{font-size:11px;color:#576b61;margin-top:8px}
+.invoice-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:18px;margin:14px 0}
+.invoice-summary .invoice-totals{width:100%;margin:0}
+.invoice-summary .invoice-bank,.invoice-notes{overflow-wrap:anywhere}
+.invoice-summary .invoice-notes{grid-column:1/-1}
 .bank-accounts{display:grid;gap:12px}
 .bank-account-card{border:1px solid var(--line);border-radius:12px;padding:13px 15px;background:#fff}
 .bank-account-card.active{border-color:#479d72;background:#f4faf6}
@@ -218,3 +222,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
 .bank-account-card dl div{display:flex;align-items:baseline;gap:6px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff}
 .bank-account-card dt{color:#577063;font-size:11px;font-weight:650}.bank-account-card dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 @media print{.invoice-sheet{print-color-adjust:exact}.invoice-masthead,.document-meta,.invoice-totals,.invoice-bank{break-inside:avoid}}
+@page{size:A4;margin:12mm}
+@media print{
+ .invoice-export{background:white}
+ .invoice-export .invoice-sheet{padding:0}
+ .invoice-export .table-scroll{overflow:visible}
+ .invoice-export .invoice-sheet th,.invoice-export .invoice-sheet td{height:auto;padding:5px 8px}
+ .invoice-export .invoice-summary{break-inside:avoid}
+}
