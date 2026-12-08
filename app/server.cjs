@@ -117,6 +117,19 @@ let pair=setting.get('pair')?.value||'';
 let connection, reconnect, heartbeat, nextRef=0;
 let joined=false, peerAt=0, lastPeerReply=0, lastPing=0;
 const replies=new Map();
+const workspaceStreams=new Set();
+let advertisedRevision=null, workspaceReconnect=false;
+function workspaceSignal(event,version){
+  for(const stream of workspaceStreams)stream.write('event: '+event+'\ndata: '+JSON.stringify(version)+'\n\n');
+}
+function publishWorkspaceSave(code,version){
+  advertisedRevision={code,version};
+  if(!joined||pair!==code)return;
+  try{
+    sendFrame(connection,roomFor(code),'broadcast',{type:'broadcast',event:'workspace',
+      payload:seal({device:deskId,at:Date.now(),revision:version},code,'ping')},'workspace-'+ ++nextRef);
+  }catch{}
+}
 const pairPattern=/^[a-f0-9]{64}$/;
 const keyFor=(code,purpose)=>crypto.createHmac('sha256',Buffer.from(code,'hex')).update('meowsheet-desktop-v1:'+purpose).digest();
 const roomFor=code=>'realtime:meowsheet-'+keyFor(code,'room').toString('hex');
@@ -137,7 +150,8 @@ function sendFrame(socket,topic,event,payload,ref){
 }
 function announce(){
   if(joined)sendFrame(connection,roomFor(pair),'broadcast',
-    {type:'broadcast',event:'hello',payload:seal({device:deskId,at:Date.now()},pair,'ping')},'hello-'+ ++nextRef);
+    {type:'broadcast',event:'hello',payload:seal({device:deskId,at:Date.now(),
+      revision:advertisedRevision?.code===pair?advertisedRevision.version:undefined},pair,'ping')},'hello-'+ ++nextRef);
 }
 function stopPingConnection(){
   clearTimeout(reconnect);clearInterval(heartbeat);
@@ -164,15 +178,20 @@ function connectPings(){
         clearTimeout(opening);
         if(frame.payload.status!=='ok'){socket.close();return;}
         joined=true;announce();
+        if(workspaceReconnect&&setting.get('shared')?.value===code)workspaceSignal('reconnect',null);
+        workspaceReconnect=false;
         heartbeat=setInterval(()=>{sendFrame(socket,'phoenix','heartbeat',{},String(++nextRef));announce();},20000);
         return;
       }
       if(frame.event==='phx_reply'&&replies.has(frame.ref)){replies.get(frame.ref)(frame.payload.status==='ok');return;}
-      if(frame.event!=='broadcast'||!['hello','ping'].includes(frame.payload?.event))return;
+      if(frame.event!=='broadcast'||!['hello','ping','workspace'].includes(frame.payload?.event))return;
       const message=unseal(frame.payload.payload,code,'ping');
       const now=Date.now();
       if(message.device===deskId||!Number.isFinite(message.at)||Math.abs(now-message.at)>120000)return;
       peerAt=now;
+      if(Number.isSafeInteger(message.revision)&&message.revision>0&&setting.get('shared')?.value===code)
+        workspaceSignal('revision',message.revision);
+      if(frame.payload.event==='workspace')return;
       if(frame.payload.event==='hello'){
         if(now-lastPeerReply>7000){lastPeerReply=now;announce();}
         return;
@@ -186,6 +205,7 @@ function connectPings(){
   socket.addEventListener('close',()=>{
     clearTimeout(opening);
     if(connection!==socket)return;
+    if(setting.get('shared')?.value===code)workspaceReconnect=true;
     stopPingConnection();
     reconnect=setTimeout(connectPings,4000);
   });
@@ -353,6 +373,13 @@ const server=http.createServer(async (req,res)=>{
     if(req.method!=='GET' && req.headers.origin && req.headers.origin!=='http://127.0.0.1:'+port)
       return json(res,403,{error:'Invalid desktop origin.'});
     if(req.method==='POST'&&url.pathname==='/api/invoice-pdf')return await invoicePdf(req,res);
+    if(url.pathname==='/api/workspace/events'&&req.method==='GET'){
+      res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
+      res.write(': connected\n\n');
+      workspaceStreams.add(res);
+      res.on('close',()=>workspaceStreams.delete(res));
+      return;
+    }
     if(url.pathname==='/api/workspace' && req.method==='GET') {
       const code=setting.get('shared')?.value;
       if(code){
@@ -393,6 +420,7 @@ const server=http.createServer(async (req,res)=>{
           const remote=await sharedRequest(code,'write',payload.version,payload.state);
           if(remote.error)return json(res,409,{error:'A newer shared copy is available. Refresh and apply your change again.'});
           cacheShared(remote.version,payload.state);
+          publishWorkspaceSave(code,remote.version);
           return json(res,200,{version:remote.version});
         }finally{activeWorkspaceWrites--;}
       }
@@ -423,6 +451,7 @@ const server=http.createServer(async (req,res)=>{
           const remote=await sharedRequest(code,'write',version,restored);
           if(remote.error)return json(res,409,{error:'The shared workspace changed during restore. Refresh and try again.'});
           cacheShared(remote.version,restored);
+          publishWorkspaceSave(code,remote.version);
           return json(res,200,{version:remote.version});
         }
         save.run(snapshot.body,version);

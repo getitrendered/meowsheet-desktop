@@ -58,7 +58,16 @@ let rowDrag=null, isolation=null;
 let saving=false, syncing=false, reachable=true, toastTimer, pendingRemote=false, lastSharedSync=null;
 const inlineEdits=new Map();
 let inlineSaveFailed=false, inlineConflict=false, inlineNeedsPaint=false;
-let conditionalSync=false, lastWorkspaceCheck=0;
+let receivedRevision=0, attemptedRevision=0, reconnectRefresh=false, refreshTimer=0;
+let tabMode=false;
+let tabStatusFilter='open';
+const tabOptionalColumns={date:'Date',qty:'Qty',rate:'Rate',total:'Total',advance:'Advance',remarks:'Remarks'};
+const tabColumns=new Set();
+try{
+ for(const key of JSON.parse(localStorage.getItem('meowsheet-tab-columns')||'[]')){
+  if(Object.hasOwn(tabOptionalColumns,key))tabColumns.add(key);
+ }
+}catch{}
 let drafts=24;
 const viewHistory=[];
 const navigation=[['Worksheet','grid'],['Notice Board','notice'],['Groups','layers'],['Revenue','bars'],
@@ -88,13 +97,12 @@ async function api(url,method='GET',payload){
 }
 async function load(force=false,{paint=true}={}){
  if(saving)return;
- lastWorkspaceCheck=Date.now();
  try {
   const next=await api('/api/workspace');
   if(saving||(next.mode===mode&&next.version<revision))return;
-  conditionalSync=next.conditional===true;
   reachable=true;
   if(force || inlineNeedsPaint || next.version!==revision || next.mode!==mode){
+   if(mode.startsWith('shared')!==next.mode.startsWith('shared'))receivedRevision=attemptedRevision=0;
    if(!force && (inlineEdits.size || rowDrag || dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
      document.activeElement?.id==='worksheet-search')){
     pendingRemote=true;syncBadge();return;
@@ -113,22 +121,22 @@ async function load(force=false,{paint=true}={}){
  }
  syncBadge();
 }
-async function change(update,message,{paint=true,rebase}={}){
+async function change(update,message,{paint=true,rebase=update}={}){
  if(saving)throw new Error('A save is already in progress.');
  if(mode==='shared-offline')throw new Error('Shared workspace is offline. Reconnect before saving changes.');
  let next=structuredClone(state);
  update(next);
  saving=true;syncBadge();
  try {
-  let reply;
-  try{reply=await api('/api/workspace','PUT',{version:revision,state:next,mode});}
-  catch(error){
-   if(!rebase||error.status!==409)throw error;
-   const latest=await api('/api/workspace');
-   if(latest.mode!==mode)throw error;
-   next=latest.state;
-   rebase(next);
-   reply=await api('/api/workspace','PUT',{version:latest.version,state:next,mode});
+  let reply, expected=revision;
+  for(let attempt=0;!reply;attempt++){
+   try{reply=await api('/api/workspace','PUT',{version:expected,state:next,mode});}
+   catch(error){
+    if(!rebase||mode!=='shared'||error.status!==409||attempt>=3)throw error;
+    const latest=await api('/api/workspace');
+    if(latest.mode!==mode)throw error;
+    next=latest.state;expected=latest.version;rebase(next);
+   }
   }
   if(mode==='shared')lastSharedSync=new Date();
   state=next;revision=reply.version;reachable=true;pendingRemote=false;
@@ -139,21 +147,40 @@ async function change(update,message,{paint=true,rebase}={}){
   throw error;
  } finally{
   saving=false;syncBadge();
+  scheduleWorkspaceRefresh();
   if(paint&&inlineEdits.size&&!inlineSaveFailed)queueMicrotask(()=>flushInlineEdits());
  }
 }
+function scheduleWorkspaceRefresh(){
+ if(refreshTimer||!mode.startsWith('shared')||(!reconnectRefresh&&receivedRevision<=Math.max(revision,attemptedRevision)))return;
+ refreshTimer=setTimeout(async()=>{
+  refreshTimer=0;
+  if(saving||syncing||dialog.open||businessDirty||inlineEdits.size||rowDrag||document.activeElement?.matches('.inline-cell,[data-draft-field],#worksheet-search')){
+   scheduleWorkspaceRefresh();return;
+  }
+  reconnectRefresh=false;
+  const requested=receivedRevision;
+  attemptedRevision=requested;
+  await load();
+  if(pendingRemote&&reachable&&mode==='shared'&&revision<requested)attemptedRevision=revision;
+  scheduleWorkspaceRefresh();
+ },250);
+}
 function render(keep=false){
  if(page==='Worksheet'&&isolation&&!isolatedGroup()){exitIsolation();return;}
- const oldTop=keep?$('.grid-scroll',view)?.scrollTop ?? 0:0;
- const oldGridLeft=keep?$('.grid-scroll',view)?.scrollLeft ?? 0:0;
+ inlineNeedsPaint=false;
+ const previousGrid=$('.grid-scroll,.tab-workspace .table-scroll',view);
+ const oldTop=keep?previousGrid?.scrollTop ?? 0:0;
+ const oldGridLeft=keep?previousGrid?.scrollLeft ?? 0:0;
  const oldLeft=keep?$('.tabs',view)?.scrollLeft ?? 0:0;
  $('#navigation').innerHTML=navigation.map(([name,key])=>nav(name,key)).join('');
  $('#back-nav').disabled=!viewHistory.length&&!isolation;
  document.body.classList.toggle('worksheet-open',page==='Worksheet');
+ document.body.classList.toggle('tab-mode',tabMode);
  if(!state)return;
- view.innerHTML=({Worksheet:worksheet,'Notice Board':noticeBoard,Groups:groupPage,Revenue:revenue,Rentals:rentals,Invoices:invoices,'Client Details':clients,Settings:settings})[page]();
+ view.innerHTML=tabMode?tabWorkspace():({Worksheet:worksheet,'Notice Board':noticeBoard,Groups:groupPage,Revenue:revenue,Rentals:rentals,Invoices:invoices,'Client Details':clients,Settings:settings})[page]();
  paintWorksheet();
- const grid=$('.grid-scroll',view), tabs=$('.tabs',view);
+ const grid=$('.grid-scroll,.tab-workspace .table-scroll',view), tabs=$('.tabs',view);
  if(grid){grid.scrollTop=oldTop;grid.scrollLeft=oldGridLeft;}
  if(tabs){
   tabs.scrollLeft=oldLeft;
@@ -174,6 +201,7 @@ function rememberView(){
  if(viewHistory.length>50)viewHistory.shift();
 }
 function go(next,remember=true){
+ if(tabMode&&next!=='Worksheet')requestTabMode(false);
  if(remember&&page===next)return;
  if(remember)rememberView();
  if(next!==page){selected.clear();lastSelected='';isolation=null;}
@@ -213,6 +241,33 @@ const clientRows=()=>state.items.filter(r=>r.client===clientId);
 function filteredRows(){
  const term=query.trim().toLowerCase(), group=isolatedGroup();
  return clientRows().filter(r=>(!group||r.group===group.id)&&(!filter||r.status===filter)&&(!term||[r.service,r.remarks,r.serial,state.groups.find(g=>g.id===r.group)?.name].some(v=>String(v??'').toLowerCase().includes(term))));
+}
+function tabWorkspace(){
+ const columns=Object.entries(tabOptionalColumns).filter(([key])=>tabColumns.has(key));
+ const rows=clientRows().filter(r=>tabStatusFilter==='open'?['Pending','Working','Changes'].includes(r.status):
+  !tabStatusFilter||r.status===tabStatusFilter);
+ const cell=(r,field,value)=>button(String(value??'')||'—','cell','','',r.id).replace('data-action="cell"','data-action="cell" data-field="'+field+'"');
+ return '<section class="tab-workspace"><div class="tab-tools">'+
+  '<select id="tab-client" aria-label="Client">'+options(state.clients.map(c=>[c.id,c.name]),clientId)+'</select>'+
+  '<select id="tab-status-filter" aria-label="Show statuses">'+options([['open','Open work'],['','All work'],...statuses],tabStatusFilter)+'</select>'+
+  '<details id="tab-columns"><summary>Columns</summary><div class="tab-column-options">'+Object.entries(tabOptionalColumns).map(([key,label])=>
+   '<label><input type="checkbox" data-tab-column="'+key+'"'+(tabColumns.has(key)?' checked':'')+'> '+label+'</label>').join('')+'</div></details></div>'+
+  (rows.length?table(['Service provided','Status',...columns.map(([,label])=>label)],rows.map(row=>{
+    const r=inlineRow(row);
+    const values={date:fmtDate(r.date),qty:r.qty,rate:r.rate,total:money(valueOf(r)),advance:money(r.advance),remarks:r.remarks};
+    return [cell(r,'service',r.service),'<select aria-label="Status for '+esc(r.service)+'" data-tab-status="'+esc(r.id)+'">'+options(statuses,r.status)+'</select>',
+     ...columns.map(([key])=>key==='total'?esc(values[key]):cell(r,key,values[key]))];
+   })):empty('No work matches this view.'))+'</section>';
+}
+async function saveTabStatus(control){
+ const status=control.value;
+ try{
+  await change(d=>{
+   const row=d.items.find(r=>r.id===control.dataset.tabStatus);
+   if(!row)throw new Error('This work row was removed.');
+   setStatus(d,row,status);
+  },'Status updated.');
+ }catch(error){render(true);notify(error.message);}
 }
 function worksheet(){
  const group=isolatedGroup();
@@ -466,17 +521,13 @@ function inlineRow(row){
 function inlineCellText(field,value){
  return field==='advance'?money(value):String(value??'');
 }
-async function flushInlineEdits(overwrite=false){
+async function flushInlineEdits(){
  if(saving||!inlineEdits.size)return false;
  const batch=new Map(inlineEdits);
  const apply=workspace=>{
   for(const edit of batch.values()){
    const row=workspace.items.find(item=>item.id===edit.id);
    if(!row){inlineConflict=true;throw new Error('A row was removed. Use Sync now to review your pending edits.');}
-   if(!overwrite&&row[edit.field]!==edit.base&&row[edit.field]!==edit.value){
-    inlineConflict=true;
-    throw new Error('A teammate changed the same cell. Use Sync now to review your pending edits.');
-   }
    storeCell(workspace,edit.id,edit.field,edit.value);
   }
  };
@@ -490,7 +541,6 @@ async function flushInlineEdits(overwrite=false){
   for(const [key,edit] of batch){
    const current=inlineEdits.get(key);
    if(current===edit)inlineEdits.delete(key);
-   else if(current)current.base=edit.value;
   }
   inlineConflict=false;
   const groupIds=new Set([...batch.values()].map(edit=>edit.group).filter(Boolean));
@@ -504,12 +554,13 @@ async function flushInlineEdits(overwrite=false){
   }
   if(inlineEdits.size)return flushInlineEdits();
   inlineNeedsPaint=true;
+  if(!document.activeElement?.matches('.inline-cell,[data-draft-field],#worksheet-search')&&!dialog.open)render(true);
   return true;
  }catch(error){
   inlineSaveFailed=true;
   notify(error.status===409?'Worksheet changed during saving. Click Sync now to retry.':error.message+' Your edits remain visible.');
   return false;
- }finally{syncBadge();}
+ }finally{syncBadge();scheduleWorkspaceRefresh();}
 }
 function editCell(button){
  const r=state.items.find(x=>x.id===button.dataset.id), field=button.dataset.field, [label,opts]=editable[field];
@@ -535,9 +586,7 @@ function editCell(button){
    const saved=opts.type==='number'?worksheetNumber(value):value;
    if(saved==null){notify('Enter a valid '+label.toLowerCase()+'.');return;}
    const key=r.id+':'+field;
-   const previous=inlineEdits.get(key);
-   const base=previous?previous.base:state.items.find(item=>item.id===r.id)?.[field];
-   inlineEdits.set(key,{id:r.id,field,value:saved,base,group:r.group});
+   inlineEdits.set(key,{id:r.id,field,value:saved,group:r.group});
    const preview=inlineRow(state.items.find(item=>item.id===r.id)??r);
    const text=inlineCellText(field,preview[field]);
    button.title=text;button.textContent=text||'—';
@@ -624,6 +673,7 @@ function moveRow(rowId,step){
  dialog.close();
  return change(d=>{
   const a=d.items.findIndex(r=>r.id===rowId), b=d.items.findIndex(r=>r.id===target.id);
+  if(a<0||b<0||d.items[a].group!==d.items[b].group)throw new Error('The rows changed. Review the worksheet before moving them.');
   [d.items[a],d.items[b]]=[d.items[b],d.items[a]];
  },'Row moved.');
 }

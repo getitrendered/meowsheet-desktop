@@ -28,7 +28,19 @@ function deleteRows(){
  },'Delete rows');
 }
 function findRecord(s,key){return s.find(r=>r.id===key);}
-let workspaceWindowPaused=false;
+let nativeTabModeAvailable=false;
+window.desktopTabModeAvailable=()=>{nativeTabModeAvailable=true;};
+window.desktopTabModeChanged=enabled=>{
+ tabMode=enabled;
+ if(enabled)page='Worksheet';
+ $('#tab-mode-button').textContent=enabled?'Exit tab mode':'Tab mode';
+ $('#tab-mode-button').setAttribute('aria-pressed',String(enabled));
+ render();
+};
+function requestTabMode(enabled){
+ if(!nativeTabModeAvailable){notify('Install the current Windows launcher to use always-on-top Tab mode.');return;}
+ window.chrome.webview.postMessage('tab-mode\n'+(enabled?'on':'off')+'\n');
+}
 window.desktopStartupChanged=enabled=>{
  if(enabled)window.chrome?.webview?.postMessage('startup\noff\n');
 };
@@ -82,11 +94,8 @@ async function syncWorkspace(){
  if(businessDirty){notify('Save business settings before syncing.');return;}
  if(inlineEdits.size){
   if(inlineConflict){
-   modal('Review pending edits','<p>A teammate changed or removed a row you edited. Keeping your edits replaces their value in any affected cell that still exists.</p>'+
-    '<div class="actions content-gap">'+button('Discard pending edits','discard-inline-edits','danger')+'</div>',async()=>{
-    if(!await flushInlineEdits(true))throw new Error('Your edits are still pending.');
-    notify('Worksheet edits saved.');
-   },'Keep my edits');
+   modal('Review pending edits','<p>A row you edited was removed. Discard the pending edits to load the latest worksheet.</p>'+
+    '<div class="actions content-gap">'+button('Discard pending edits','discard-inline-edits','danger')+'</div>');
    return;
   }
   syncing=true;syncBadge();
@@ -162,8 +171,7 @@ async function checkReactionPings(windowInBackground=false){
   reactionTimer=setTimeout(()=>banner.classList.remove('visible'),6500);
  }catch{}finally{reactionBusy=false;}
 }
-window.checkDesktopBackground=(windowInBackground,windowHidden=windowInBackground)=>{
- workspaceWindowPaused=windowHidden;
+window.checkDesktopBackground=windowInBackground=>{
  checkReminderAlerts();checkReactionPings(windowInBackground);
 };
 window.canCloseMeowSheet=()=>!saving&&!inlineEdits.size&&!businessDirty&&!updateBusy&&!document.activeElement?.matches('.inline-cell,[data-draft-field]');
@@ -193,6 +201,7 @@ async function notifyDesktopUpdate(version){
 }
 window.openDesktopNotification=kind=>go(kind==='notice'?'Notice Board':'Settings');
 const actionHandlers={
+ 'tab-mode':()=>requestTabMode(!tabMode),
  retry:()=>load(true),close:()=>dialog.close(),back:goBack,row:()=>addRow(),cell:(_,b)=>editCell(b),
  multiple:()=>clientId?addMultiple():editClient(),smart:smartUpdate,group:()=>groupEditor(false),'add-group':()=>groupEditor(true),
  'create-empty-group':()=>groupEditor(false,true),'isolate-group':isolateGroup,'exit-isolation':exitIsolation,
@@ -338,6 +347,16 @@ view.addEventListener('scroll',e=>{
 const modifiedCheckboxes=new WeakSet();
 view.addEventListener('change',e=>{
  const el=e.target;
+ if(el.id==='tab-client'){clientId=el.value;isolation=null;query='';filter='';selected.clear();lastSelected='';render();return;}
+ if(el.id==='tab-status-filter'){tabStatusFilter=el.value;render();return;}
+ if(el.dataset.tabColumn){
+  if(el.checked)tabColumns.add(el.dataset.tabColumn);else tabColumns.delete(el.dataset.tabColumn);
+  localStorage.setItem('meowsheet-tab-columns',JSON.stringify([...tabColumns]));
+  render();$('#tab-columns').open=true;
+  $$('[data-tab-column]',view).find(control=>control.dataset.tabColumn===el.dataset.tabColumn)?.focus();
+  return;
+ }
+ if(el.dataset.tabStatus){saveTabStatus(el);return;}
  if(el.id==='select-all'){
   const rows=$$('[data-row]',view);
   rows.forEach(r=>el.checked?selected.add(r.dataset.row):selected.delete(r.dataset.row));paintSelection();
@@ -486,15 +505,17 @@ view.addEventListener('submit',async e=>{
  }
  catch(error){notify(error.message);}
 });
-dialog.addEventListener('close',()=>{if(pendingRemote&&!inlineEdits.size)load(true);});
+dialog.addEventListener('close',scheduleWorkspaceRefresh);
 dialog.addEventListener('cancel',e=>{if(updateBusy)e.preventDefault();});
 load(true);
 setTimeout(()=>checkForDesktopUpdate(),2600);
 setInterval(()=>checkForDesktopUpdate(),30*60000);
 setTimeout(checkReminderAlerts,1000);
 setInterval(checkReminderAlerts,30000);
-setInterval(()=>{
- if(workspaceWindowPaused||document.hidden)return;
- if(Date.now()-lastWorkspaceCheck>=(conditionalSync?10000:120000))load();
-},5000);
+const workspaceEvents=new EventSource('/api/workspace/events');
+workspaceEvents.addEventListener('revision',event=>{
+ receivedRevision=Math.max(receivedRevision,Number(event.data)||0);
+ scheduleWorkspaceRefresh();
+});
+workspaceEvents.addEventListener('reconnect',()=>{reconnectRefresh=true;scheduleWorkspaceRefresh();});
 setInterval(()=>{if(page==='Notice Board'&&!dialog.open&&state)render(true);},60000);

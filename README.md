@@ -4,7 +4,7 @@ A separate Windows desktop worksheet for client work, projects, revenue, rentals
 
 ## Open and update
 
-Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.28/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+Extract the [Windows bootstrap ZIP](https://github.com/getitrendered/meowsheet-desktop/releases/download/v1.0.29/MeowSheet-Windows.zip) and open **MeowSheet.exe**. The launcher uses a native Windows window with Microsoft WebView2 and a SQLite database under the current Windows profile. The x64 Windows bootstrap requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 MeowSheet checks GitHub on startup and shows release notes in the app when it finds an update. You can also open **Settings → Desktop updates → Check for updates**. Select **Update** to download, then **Sync and restart** to finish saving the local workspace and reopen MeowSheet. The launcher and local database stay in place across app-version updates.
 
@@ -16,7 +16,9 @@ MeowSheet checks GitHub on startup and shows release notes in the app when it fi
 
 The Windows bootstrap is required for first-time setup and the change from the original Edge app window to the native title bar. Regular app updates are published separately from the bootstrap executable.
 
-The v1.0.28 Windows launcher exits when you close the window and removes the app's automatic startup entry. On an existing installation, quit MeowSheet from the tray and replace **MeowSheet.exe** in your installation folder with the copy from the ZIP. Keep the rest of the installation folder. Reminders and cat pings run while the app is open.
+The Windows launcher exits when you close the window and removes the app's automatic startup entry. On an existing installation, quit MeowSheet from the tray and replace **MeowSheet.exe** in your installation folder with the copy from the ZIP. Keep the rest of the installation folder. Reminders and cat pings run while the app is open.
+
+**Tab mode** uses the v1.0.29 Windows launcher to show open work for the selected client in a small, resizable window that stays on top. Edit service names or statuses directly, and use **Columns** to choose additional fields.
 
 **Cat Reaction Ping** includes 51 animated stickers and uses the same code as the shared worksheet. With both PCs running, select a sticker and choose **Send ping**. Supabase Realtime delivers encrypted pings to the online teammate.
 
@@ -26,7 +28,7 @@ The v1.0.28 Windows launcher exits when you close the window and removes the app
 2. On the owner’s PC, open **Settings → Team workspace → Pair MeowSheet PCs**. Select **Generate code** if there is no existing code. Under **Workspace setup**, select **Copy Supabase setup line** and run it in the same SQL Editor to register this code.
 3. On the owner’s PC select **Copy code** to share its worksheet and copy the code. On the second PC, paste that code and select **Join workspace**.
 
-For an existing shared workspace, rerun the migration from v1.0.28 once to enable revision checks. The app checks roughly every 10 seconds while the window is visible and downloads the workspace when its revision changes. Older deployments use a two-minute interval until the migration is applied. **Sync now** remains available for an immediate check.
+Install v1.0.29 on both PCs to enable save-triggered sync. MeowSheet reads when it opens, when the other PC saves, or when the connection recovers. **Sync now** checks immediately. The v1.0.28 migration allows unchanged checks to reuse the local snapshot.
 
 Keep the pairing code private. Supabase stores an encrypted copy of the worksheet. If the connection goes down, you can view the last synced copy until it reconnects. Simultaneous saves are checked against the shared version; when a newer copy wins, refresh and reapply your edit.
 

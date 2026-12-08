@@ -222,6 +222,9 @@ internal sealed class DesktopWindow : Form
     private bool fullScreen;
     private bool quitting;
     private bool checkingClose;
+    private bool tabMode;
+    private Rectangle regularBounds;
+    private FormWindowState regularState;
     private string notificationPage = "notice";
     private StickerWindow stickerWindow;
 
@@ -299,7 +302,9 @@ internal sealed class DesktopWindow : Form
             core.WebMessageReceived += ReceiveNotification;
             core.NavigationCompleted += (view, completed) =>
             {
-                if (completed.IsSuccess) PublishStartupPreference();
+                if (!completed.IsSuccess) return;
+                PublishStartupPreference();
+                core.ExecuteScriptAsync("window.desktopTabModeAvailable?.()");
             };
             core.ContainsFullScreenElementChanged += (view, change) => SetFullScreen(core.ContainsFullScreenElement);
             background.Tick += CheckBackground;
@@ -335,7 +340,7 @@ internal sealed class DesktopWindow : Form
         catch (InvalidOperationException) { }
     }
 
-    private void ReceiveNotification(object sender, CoreWebView2WebMessageReceivedEventArgs notification)
+    private async void ReceiveNotification(object sender, CoreWebView2WebMessageReceivedEventArgs notification)
     {
         Uri source;
         if (!Uri.TryCreate(notification.Source, UriKind.Absolute, out source) ||
@@ -345,6 +350,13 @@ internal sealed class DesktopWindow : Form
         catch (ArgumentException) { return; }
         var fields = message.Split(new[] { '\n' }, 3);
         if (fields.Length != 3) return;
+        if (fields[0] == "tab-mode" && (fields[1] == "on" || fields[1] == "off"))
+        {
+            SetTabMode(fields[1] == "on");
+            try { await web.CoreWebView2.ExecuteScriptAsync("window.desktopTabModeChanged?.(" + (tabMode ? "true" : "false") + ")"); }
+            catch (InvalidOperationException) { }
+            return;
+        }
         if (fields[0] == "startup" && fields[1] == "off")
         {
             try { Launcher.SetLaunchAtStartup(false); }
@@ -443,6 +455,33 @@ internal sealed class DesktopWindow : Form
         {
             FormBorderStyle = FormBorderStyle.Sizable;
             WindowState = previousState;
+        }
+    }
+
+    private void SetTabMode(bool enabled)
+    {
+        if (tabMode == enabled) return;
+        if (fullScreen) SetFullScreen(false);
+        tabMode = enabled;
+        if (enabled)
+        {
+            regularState = WindowState;
+            regularBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            WindowState = FormWindowState.Normal;
+            var area = Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size(320, 240);
+            var size = new Size(Math.Min(480, area.Width), Math.Min(540, area.Height));
+            Bounds = new Rectangle(area.Right - size.Width - 12, area.Top + 12, size.Width, size.Height);
+            TopMost = true;
+            Text = "MeowSheet · Tab mode";
+        }
+        else
+        {
+            TopMost = false;
+            MinimumSize = new Size(760, 480);
+            Bounds = regularBounds;
+            WindowState = regularState;
+            Text = "MeowSheet";
         }
     }
 }

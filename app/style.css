@@ -230,3 +230,19 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
  .invoice-export .invoice-sheet th,.invoice-export .invoice-sheet td{height:auto;padding:5px 8px}
  .invoice-export .invoice-summary{break-inside:avoid}
 }
+.header-left{display:flex;align-items:center;gap:8px}
+.tab-mode .topbar{display:flex;gap:8px;justify-content:space-between;height:44px}
+.tab-mode #back-nav,.tab-mode #navigation,.tab-mode .cat-ping-button,.tab-mode #full-window{display:none}
+.tab-mode .sync{padding:5px 8px}
+.tab-mode .sync small{display:none}
+.tab-workspace{min-height:0;display:flex;flex-direction:column;flex:1;background:white}
+.tab-tools{display:flex;align-items:center;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.tab-tools select{max-width:47%}
+.tab-tools details{position:relative;margin-left:auto;font-size:12px}
+.tab-tools summary{padding:6px}
+.tab-column-options{position:absolute;right:0;z-index:4;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;min-width:110px;box-shadow:0 3px 12px #173d231a}
+.tab-column-options label{display:block;padding:3px;white-space:nowrap}
+.tab-workspace .table-scroll{flex:1}
+.tab-workspace .data-table td{height:34px}
+.tab-workspace .data-table td:first-child .button{white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start}
+.tab-workspace .data-table td:first-child{width:60%;min-width:130px}
