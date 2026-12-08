@@ -356,17 +356,24 @@ const server=http.createServer(async (req,res)=>{
     if(url.pathname==='/api/workspace' && req.method==='GET') {
       const code=setting.get('shared')?.value;
       if(code){
+        const cached=sharedCache();
         try{
-          const remote=await sharedRequest(code,'read');
+          const remote=await sharedRequest(code,'read',cached?.version);
+          if(setting.get('shared')?.value!==code)return json(res,409,{error:'The shared workspace changed. Try again.'});
+          if(remote.conditional===true&&cached&&remote.version===cached.version){
+            addRecoveredInvoices(cached.state);
+            saveBackup(backupScope(code),cached.version,JSON.stringify(cached.state));
+            return json(res,200,{...cached,mode:'shared',conditional:true});
+          }
           if(!remote.state)throw new Error('Could not read the shared workspace.');
           addRecoveredInvoices(remote.state);
           cacheShared(remote.version,remote.state);
           saveBackup(backupScope(code),remote.version,JSON.stringify(remote.state));
-          return json(res,200,{version:remote.version,state:remote.state,mode:'shared'});
+          return json(res,200,{version:remote.version,state:remote.state,mode:'shared',conditional:remote.conditional===true});
         }catch(error){
-          const cached=sharedCache();
-          if(!cached)throw error;
-          return json(res,200,{...cached,mode:'shared-offline'});
+          const fallback=setting.get('shared')?.value===code?sharedCache():null;
+          if(!fallback)throw error;
+          return json(res,200,{...fallback,mode:'shared-offline'});
         }
       }
       const row=read.get();

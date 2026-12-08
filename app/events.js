@@ -28,11 +28,9 @@ function deleteRows(){
  },'Delete rows');
 }
 function findRecord(s,key){return s.find(r=>r.id===key);}
-let desktopStartupEnabled=false;
+let workspaceWindowPaused=false;
 window.desktopStartupChanged=enabled=>{
- desktopStartupEnabled=enabled===true;
- const control=$('#startup-enabled');
- if(control){control.checked=desktopStartupEnabled;control.disabled=false;}
+ if(enabled)window.chrome?.webview?.postMessage('startup\noff\n');
 };
 let reactionLibrary, reactionTimer, reactionBusy=false, chosenReaction='', reactionFamily='';
 async function teamDialog(){
@@ -164,7 +162,11 @@ async function checkReactionPings(windowInBackground=false){
   reactionTimer=setTimeout(()=>banner.classList.remove('visible'),6500);
  }catch{}finally{reactionBusy=false;}
 }
-window.checkDesktopBackground=windowInBackground=>{checkReminderAlerts();checkReactionPings(windowInBackground);};
+window.checkDesktopBackground=(windowInBackground,windowHidden=windowInBackground)=>{
+ workspaceWindowPaused=windowHidden;
+ checkReminderAlerts();checkReactionPings(windowInBackground);
+};
+window.canCloseMeowSheet=()=>!saving&&!inlineEdits.size&&!businessDirty&&!updateBusy&&!document.activeElement?.matches('.inline-cell,[data-draft-field]');
 function nativeNotification(kind,title,body){
  window.chrome?.webview?.postMessage([kind,title,body].join('\n'));
 }
@@ -336,10 +338,6 @@ view.addEventListener('scroll',e=>{
 const modifiedCheckboxes=new WeakSet();
 view.addEventListener('change',e=>{
  const el=e.target;
- if(el.id==='startup-enabled'){
-  el.disabled=true;
-  window.chrome?.webview?.postMessage('startup\n'+(el.checked?'on':'off')+'\n');
- }
  if(el.id==='select-all'){
   const rows=$$('[data-row]',view);
   rows.forEach(r=>el.checked?selected.add(r.dataset.row):selected.delete(r.dataset.row));paintSelection();
@@ -495,5 +493,8 @@ setTimeout(()=>checkForDesktopUpdate(),2600);
 setInterval(()=>checkForDesktopUpdate(),30*60000);
 setTimeout(checkReminderAlerts,1000);
 setInterval(checkReminderAlerts,30000);
-setInterval(()=>load(),5500);
+setInterval(()=>{
+ if(workspaceWindowPaused||document.hidden)return;
+ if(Date.now()-lastWorkspaceCheck>=(conditionalSync?10000:120000))load();
+},5000);
 setInterval(()=>{if(page==='Notice Board'&&!dialog.open&&state)render(true);},60000);

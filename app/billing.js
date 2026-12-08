@@ -67,10 +67,6 @@ function settings(){
  bankAccountsPanel(details)+
  panel('Desktop updates','<div class="settings-pad"><div class="actions">'+button('Check for updates','check-updates','tinted','export')+
  '<span id="desktop-update-status" class="muted" role="status">Get new releases from the MeowSheet Desktop repository.</span></div></div>')+
- panel('Windows startup','<div class="settings-pad">'+
-  (window.chrome?.webview?'<label class="startup-switch"><input type="checkbox" id="startup-enabled" '+(desktopStartupEnabled?'checked':'')+
-   '> Open MeowSheet when I sign in to Windows</label><p class="muted">Closing the window keeps MeowSheet in the tray. To stop it, use Quit MeowSheet from the tray menu.</p>':
-   '<p class="muted">The current Windows launcher adds startup and background notifications.</p>')+'</div>')+
  panel('Team workspace','<div class="settings-pad"><p class="content-gap">Pair two PCs to send pings and open the shared worksheet. No sign-in is required.</p><div class="actions">'+button('Pair MeowSheet PCs','team','tinted','people')+
  '</div></div>')+
  panel('Backups','<div class="settings-pad"><p class="content-gap">MeowSheet saves a daily snapshot on this PC when the workspace is available. Restoring also backs up the current state.</p>'+

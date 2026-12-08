@@ -139,7 +139,9 @@ internal static class Launcher
         if (String.IsNullOrEmpty(appData))
             appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MeowSheet");
         Directory.CreateDirectory(appData);
-        RegisterStartupOnce(appData);
+        try { SetLaunchAtStartup(false); }
+        catch (UnauthorizedAccessException) { }
+        catch (System.Security.SecurityException) { }
         var profile = Path.Combine(appData, "WebViewProfile");
         var bridgeInfo = new ProcessStartInfo(program, Quote(script) + " " + port + " " + key) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -206,19 +208,6 @@ internal static class Launcher
         }
     }
 
-    private static void RegisterStartupOnce(string directory)
-    {
-        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEOWSHEET_DATA"))) return;
-        var marker = Path.Combine(directory, "startup-configured");
-        if (File.Exists(marker)) return;
-        try
-        {
-            SetLaunchAtStartup(true);
-            File.WriteAllText(marker, "");
-        }
-        catch (UnauthorizedAccessException) { }
-        catch (System.Security.SecurityException) { }
-    }
 }
 
 internal sealed class DesktopWindow : Form
@@ -232,6 +221,7 @@ internal sealed class DesktopWindow : Form
     private FormWindowState previousState;
     private bool fullScreen;
     private bool quitting;
+    private bool checkingClose;
     private string notificationPage = "notice";
     private StickerWindow stickerWindow;
 
@@ -327,11 +317,12 @@ internal sealed class DesktopWindow : Form
     private async void CheckBackground(object sender, EventArgs args)
     {
         if (web.CoreWebView2 == null || IsDisposed) return;
-        var isBackground = !Visible || WindowState == FormWindowState.Minimized || GetForegroundWindow() != Handle;
+        var isHidden = !Visible || WindowState == FormWindowState.Minimized;
+        var isBackground = isHidden || GetForegroundWindow() != Handle;
         try
         {
             await web.CoreWebView2.ExecuteScriptAsync("window.checkDesktopBackground && window.checkDesktopBackground(" +
-                (isBackground ? "true" : "false") + ")");
+                (isBackground ? "true" : "false") + "," + (isHidden ? "true" : "false") + ")");
         }
         catch (InvalidOperationException) { }
     }
@@ -354,9 +345,9 @@ internal sealed class DesktopWindow : Form
         catch (ArgumentException) { return; }
         var fields = message.Split(new[] { '\n' }, 3);
         if (fields.Length != 3) return;
-        if (fields[0] == "startup" && (fields[1] == "on" || fields[1] == "off"))
+        if (fields[0] == "startup" && fields[1] == "off")
         {
-            try { Launcher.SetLaunchAtStartup(fields[1] == "on"); }
+            try { Launcher.SetLaunchAtStartup(false); }
             catch (UnauthorizedAccessException) { }
             catch (System.Security.SecurityException) { }
             PublishStartupPreference();
@@ -405,9 +396,28 @@ internal sealed class DesktopWindow : Form
         if (!quitting && args.CloseReason == CloseReason.UserClosing)
         {
             args.Cancel = true;
-            Hide();
+            CheckClose();
         }
         base.OnFormClosing(args);
+    }
+
+    private async void CheckClose()
+    {
+        if (checkingClose) return;
+        checkingClose = true;
+        try
+        {
+            var core = web.CoreWebView2;
+            if (core != null && await core.ExecuteScriptAsync("window.canCloseMeowSheet?.() ?? true") == "false")
+            {
+                MessageBox.Show(this, "Finish or cancel your pending edit before closing MeowSheet.", "MeowSheet",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+        }
+        catch (InvalidOperationException) { }
+        finally { checkingClose = false; }
+        if (!IsDisposed) BeginInvoke((Action)Quit);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs args)

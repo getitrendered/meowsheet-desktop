@@ -32,7 +32,10 @@ begin
     select * into item from meowsheet_desktop_private.workspace where access_hash = access_key;
     if not found then return jsonb_build_object('error','unavailable'); end if;
     if item.snapshot is null then return jsonb_build_object('error','empty'); end if;
-    return jsonb_build_object('version',item.revision,'snapshot',item.snapshot);
+    if p_revision = item.revision then
+      return jsonb_build_object('version',item.revision,'conditional',true);
+    end if;
+    return jsonb_build_object('version',item.revision,'snapshot',item.snapshot,'conditional',true);
   end if;
   if p_operation not in ('initialize','write') or p_revision is null or p_revision < 0 or
      p_snapshot is null or octet_length(p_snapshot) not between 40 and 20971520 then

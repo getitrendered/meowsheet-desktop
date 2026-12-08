@@ -25,7 +25,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Updater test failed' }
           node build/release.cjs
       - name: Build the native Windows launcher
-        if: github.ref_name == 'v1.0.7'
+        if: github.ref_name == 'v1.0.7' || github.ref_name == 'v1.0.28'
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://raw.githubusercontent.com/nodejs/node/v24.16.0/LICENSE' -OutFile 'release/Node-LICENSE.txt'
@@ -41,6 +41,7 @@ jobs:
         run: |
           $assets = @('release/MeowSheet-Update.json')
           if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
+          if ($env:GITHUB_REF_NAME -eq 'v1.0.28') { $assets += 'supabase/shared-workspace.sql' }
           $ref = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:GITHUB_REF_NAME" --jq '.object' | ConvertFrom-Json
           if ($LASTEXITCODE -or $ref.type -ne 'tag') { throw 'Publish releases from an annotated tag.' }
           $notes = gh api "repos/$env:GITHUB_REPOSITORY/git/tags/$($ref.sha)" --jq '.message'

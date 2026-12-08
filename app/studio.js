@@ -58,6 +58,7 @@ let rowDrag=null, isolation=null;
 let saving=false, syncing=false, reachable=true, toastTimer, pendingRemote=false, lastSharedSync=null;
 const inlineEdits=new Map();
 let inlineSaveFailed=false, inlineConflict=false, inlineNeedsPaint=false;
+let conditionalSync=false, lastWorkspaceCheck=0;
 let drafts=24;
 const viewHistory=[];
 const navigation=[['Worksheet','grid'],['Notice Board','notice'],['Groups','layers'],['Revenue','bars'],
@@ -87,9 +88,11 @@ async function api(url,method='GET',payload){
 }
 async function load(force=false,{paint=true}={}){
  if(saving)return;
+ lastWorkspaceCheck=Date.now();
  try {
   const next=await api('/api/workspace');
   if(saving||(next.mode===mode&&next.version<revision))return;
+  conditionalSync=next.conditional===true;
   reachable=true;
   if(force || inlineNeedsPaint || next.version!==revision || next.mode!==mode){
    if(!force && (inlineEdits.size || rowDrag || dialog.open || businessDirty || document.activeElement?.dataset?.edit || document.activeElement?.hasAttribute('data-draft-field') ||
