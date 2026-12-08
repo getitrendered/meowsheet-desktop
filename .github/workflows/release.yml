@@ -25,7 +25,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Updater test failed' }
           node build/release.cjs
       - name: Build the native Windows launcher
-        if: github.ref_name == 'v1.0.7' || github.ref_name == 'v1.0.28' || github.ref_name == 'v1.0.29'
+        if: github.ref_name == 'v1.0.7' || github.ref_name == 'v1.0.28' || github.ref_name == 'v1.0.29' || github.ref_name == 'v1.0.31'
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://raw.githubusercontent.com/nodejs/node/v24.16.0/LICENSE' -OutFile 'release/Node-LICENSE.txt'
@@ -34,6 +34,11 @@ jobs:
           if ((Get-FileHash 'release/webview2.zip').Hash -ne '5EA526BBD728ADDA0DA4D31219267E96460494A427E4894C4E09D9F320F4B9AA') { throw 'WebView2 SDK checksum did not match' }
           Expand-Archive 'release/webview2.zip' 'release/webview2'
           ./build/bootstrap.ps1 -NodePath (Get-Command node.exe).Source -NodeLicensePath 'release/Node-LICENSE.txt' -WebViewSdkPath 'release/webview2'
+          if ($env:GITHUB_REF_NAME -eq 'v1.0.31') {
+            tar -xf release/MeowSheet-Windows.zip -C release MeowSheet/MeowSheet.exe
+            if ($LASTEXITCODE) { throw 'Could not extract the standalone launcher.' }
+            Move-Item -LiteralPath release/MeowSheet/MeowSheet.exe -Destination release/MeowSheet-Launcher.exe
+          }
       - name: Publish tagged release
         shell: pwsh
         env:
@@ -41,6 +46,7 @@ jobs:
         run: |
           $assets = @('release/MeowSheet-Update.json')
           if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
+          if (Test-Path -LiteralPath 'release/MeowSheet-Launcher.exe') { $assets += 'release/MeowSheet-Launcher.exe' }
           if ($env:GITHUB_REF_NAME -eq 'v1.0.28') { $assets += 'supabase/shared-workspace.sql' }
           if ($env:GITHUB_REF_NAME -eq 'v1.0.30') { $assets += 'supabase/client-portal.sql' }
           $ref = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:GITHUB_REF_NAME" --jq '.object' | ConvertFrom-Json

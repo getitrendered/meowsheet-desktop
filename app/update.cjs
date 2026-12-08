@@ -1,9 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {execFile} = require('node:child_process');
+const {promisify} = require('node:util');
 
 const repository = 'getitrendered/meowsheet-desktop';
 const assetName = 'MeowSheet-Update.json';
+const launcherTag = 'v1.0.31';
+const launcherName = 'MeowSheet-Launcher.exe';
 const releaseRoot = 'https://github.com/' + repository + '/releases/download/';
 const payloadFiles = ['billing.js','events.js','index.html','operations.js','server.cjs','studio.js','style.css','update.cjs','version.json'];
 const maxBytes = 4 * 1024 * 1024;
@@ -32,7 +36,7 @@ async function check(current, request=fetch) {
     notes:typeof release.body==='string'?release.body.slice(0,18000):''};
 }
 
-async function install(update, directory, request=fetch, onProgress=()=>{}, staged=false) {
+async function downloadVerified(update,request,onProgress=()=>{}){
   const response = await request(update.url,{signal:AbortSignal.timeout(20000)});
   if (!response.ok || !response.body) throw new Error('GitHub update download failed.');
   const hash = crypto.createHash('sha256');
@@ -45,7 +49,11 @@ async function install(update, directory, request=fetch, onProgress=()=>{}, stag
     onProgress(length,update.size);
   }
   if (length!==update.size || hash.digest('hex')!==update.digest) throw new Error('The downloaded update failed verification.');
-  const payload=JSON.parse(Buffer.concat(parts).toString('utf8'));
+  return Buffer.concat(parts);
+}
+
+async function install(update, directory, request=fetch, onProgress=()=>{}, staged=false) {
+  const payload=JSON.parse((await downloadVerified(update,request,onProgress)).toString('utf8'));
   if (payload.version!==update.version || !payload.files || Object.keys(payload.files).length!==payloadFiles.length ||
       !payloadFiles.every(name=>typeof payload.files[name]==='string') ||
       JSON.parse(payload.files['version.json']).version!==update.version)
@@ -68,6 +76,45 @@ async function install(update, directory, request=fetch, onProgress=()=>{}, stag
     for (const name of payloadFiles) fs.rmSync(path.join(stage,name),{force:true});
     if (fs.existsSync(stage))fs.rmdirSync(stage);
   }
+}
+
+async function replaceWindowsLauncher(staged,target,backup){
+  if(process.platform!=='win32')throw new Error('Launcher updates are supported on Windows.');
+  const powershell=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  await promisify(execFile)(powershell,['-NoProfile','-NonInteractive','-Command',
+    "$ErrorActionPreference='Stop'; [IO.File]::Replace($env:MEOWSHEET_NEW_LAUNCHER,$env:MEOWSHEET_ACTIVE_LAUNCHER,$env:MEOWSHEET_PREVIOUS_LAUNCHER)"],
+    {windowsHide:true,timeout:12000,env:{...process.env,MEOWSHEET_NEW_LAUNCHER:staged,
+      MEOWSHEET_ACTIVE_LAUNCHER:target,MEOWSHEET_PREVIOUS_LAUNCHER:backup}});
+}
+
+async function installLauncher(packaged,request=fetch,replace=replaceWindowsLauncher){
+  if(path.basename(packaged).toLowerCase()!=='app'||!fs.existsSync(path.join(packaged,'bootstrap.cjs')))
+    throw new Error('Open the installed MeowSheet Windows app to update its launcher.');
+  const target=path.join(path.dirname(packaged),'MeowSheet.exe');
+  if(!fs.existsSync(target))throw new Error('The existing Windows launcher could not be located.');
+  const capability=Buffer.from('desktopTabModeAvailable','utf16le');
+  if(fs.readFileSync(target).includes(capability))return false;
+
+  const url=releaseRoot+launcherTag+'/'+launcherName;
+  const response=await request('https://api.github.com/repos/'+repository+'/releases/tags/'+launcherTag,
+    {headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw new Error('GitHub could not provide the Windows launcher release.');
+  const release=await response.json();
+  const asset=release.assets?.find(item=>item.name===launcherName);
+  if(release.tag_name!==launcherTag||release.draft||release.prerelease||!asset||asset.browser_download_url!==url||
+     !Number.isSafeInteger(asset.size)||asset.size<1||asset.size>maxBytes||!/^sha256:[a-f\d]{64}$/.test(asset.digest))
+    throw new Error('The release is missing a verified Windows launcher.');
+  const bytes=await downloadVerified({url,size:asset.size,digest:asset.digest.slice(7)},request);
+  if(bytes.subarray(0,2).toString()!=='MZ'||!bytes.includes(capability))throw new Error('Invalid MeowSheet launcher.');
+  const suffix=crypto.randomUUID();
+  const staged=target+'.next-'+suffix, backup=target+'.before-launcher-'+suffix;
+  fs.writeFileSync(staged,bytes,{flag:'wx'});
+  try{
+    try{await replace(staged,target,backup);}
+    catch{throw new Error('Windows could not replace the launcher. Open MeowSheet from a folder you can write to and try again.');}
+    if(!fs.readFileSync(target).equals(bytes))throw new Error('The installed Windows launcher failed verification.');
+    return true;
+  }finally{fs.rmSync(staged,{force:true});}
 }
 function writeReleaseMarker(releases,name,version){
   const marker=path.join(releases,'.marker-'+crypto.randomUUID());
@@ -93,4 +140,4 @@ function activate(directory,current){
   return version;
 }
 
-module.exports={check,install,pending,activate,payloadFiles,isVersion,compare};
+module.exports={check,install,installLauncher,pending,activate,payloadFiles,isVersion,compare};

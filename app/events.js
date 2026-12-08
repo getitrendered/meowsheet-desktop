@@ -38,8 +38,18 @@ window.desktopTabModeChanged=enabled=>{
  render();
 };
 function requestTabMode(enabled){
- if(!nativeTabModeAvailable){notify('Install the current Windows launcher to use always-on-top Tab mode.');return;}
+ if(!nativeTabModeAvailable){launcherUpdateDialog();return;}
  window.chrome.webview.postMessage('tab-mode\n'+(enabled?'on':'off')+'\n');
+}
+function launcherUpdateDialog(){
+ modal('Update Windows launcher',
+  '<p>Tab mode uses the Windows launcher to stay on top. MeowSheet can update the launcher here.</p>',
+  async()=>{
+   const result=await api('/api/launcher/install','POST');
+   setTimeout(()=>modal('Windows launcher ready',
+    '<p>'+ (result.installed?'The new launcher is installed. ':'The launcher on disk already supports Tab mode. ')+
+    'Save your work, choose <strong>Quit MeowSheet</strong> from the Windows tray, and reopen MeowSheet.</p>'),0);
+  },'Download and install');
 }
 window.desktopStartupChanged=enabled=>{
  if(enabled)window.chrome?.webview?.postMessage('startup\noff\n');
@@ -202,6 +212,7 @@ async function notifyDesktopUpdate(version){
 window.openDesktopNotification=kind=>go(kind==='notice'?'Notice Board':'Settings');
 const actionHandlers={
  'tab-mode':()=>requestTabMode(!tabMode),
+ 'launcher-update':launcherUpdateDialog,
  'group-portal':key=>groupPortal(key),
  'group-clear-media':key=>groupPortal(key,true),
  'unpublish-portal':unpublishPortal,

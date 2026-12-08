@@ -100,7 +100,7 @@ const reactionLibrary=fs.existsSync(stickerManifest)?JSON.parse(fs.readFileSync(
 const stickers=new Map(reactionLibrary.stickers.filter(sticker=>/^[a-z-]+$/.test(sticker.id)).map(sticker=>[sticker.id,sticker]));
 const reactionInbox=[];
 const sourceTables = ['workspaces','clients','work_items','project_groups','deal_groups','payment_receipts','invoices'];
-let installing = false;
+let installing = false, installingLauncher = false;
 let progress = {received:0,total:0};
 const files = new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
@@ -347,7 +347,9 @@ async function managePortal(req,res){
     result.token=portalToken(code,result.id,'view');
     result.studioToken=portalToken(code,result.id,'studio');
   }
-  return json(res,200,{...result,origin:result.origin||setting.get('client-portal-origin')?.value,project:document});
+  const defaultOrigin=new URL(source.url).hostname==='vlalwufschcbfvozcseb.supabase.co'
+    ? 'https://gir-client-viewer.vercel.app':undefined;
+  return json(res,200,{...result,origin:result.origin||setting.get('client-portal-origin')?.value||defaultOrigin,project:document});
 }
 let workspaceModeChanging=false, activeWorkspaceWrites=0;
 function captureDailyBackup(){
@@ -469,6 +471,12 @@ const server=http.createServer(async (req,res)=>{
       return json(res,403,{error:'Invalid desktop origin.'});
     if(req.method==='POST'&&url.pathname==='/api/invoice-pdf')return await invoicePdf(req,res);
     if(req.method==='POST'&&url.pathname==='/api/client-portal')return await managePortal(req,res);
+    if(req.method==='POST'&&url.pathname==='/api/launcher/install'){
+      if(installingLauncher)return json(res,409,{error:'The launcher update is already running.'});
+      installingLauncher=true;
+      try{return json(res,200,{installed:await updates.installLauncher(packaged)});}
+      finally{installingLauncher=false;}
+    }
     if(url.pathname==='/api/workspace/events'&&req.method==='GET'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
       res.write(': connected\n\n');

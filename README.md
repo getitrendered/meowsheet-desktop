@@ -16,7 +16,7 @@ MeowSheet checks GitHub on startup and shows release notes in the app when it fi
 
 The Windows bootstrap is required for first-time setup and the change from the original Edge app window to the native title bar. Regular app updates are published separately from the bootstrap executable.
 
-The Windows launcher exits when you close the window and removes the app's automatic startup entry. On an existing installation, quit MeowSheet from the tray and replace **MeowSheet.exe** in your installation folder with the copy from the ZIP. Keep the rest of the installation folder. Reminders and cat pings run while the app is open.
+The Windows launcher exits when you close the window and removes the app's automatic startup entry. In an existing installation, use **Settings → Desktop updates → Update Windows launcher** if Tab mode asks for an updated launcher. After installing it, quit from the tray and reopen MeowSheet. Reminders and cat pings run while the app is open.
 
 **Tab mode** uses the v1.0.29 Windows launcher to show open work for the selected client in a small, resizable window that stays on top. Edit service names or statuses directly, and use **Columns** to choose additional fields.
 
