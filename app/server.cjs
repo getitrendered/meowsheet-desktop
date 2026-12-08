@@ -261,9 +261,9 @@ function portalDocuments(state){
   }]));
   for(const row of state.items){
     const document=documents.get(row.group);
-    if(!document||row.status==='Discarded')continue;
+    if(!document)continue;
     document.rows.push({id:row.id,date:row.date,service:row.service,qty:Number(row.qty)||0,
-      status:row.status==='Paid'?'Sent':row.status,remarks:row.remarks??''});
+      status:row.status,remarks:row.remarks??''});
   }
   return documents;
 }

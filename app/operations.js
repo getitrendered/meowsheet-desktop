@@ -67,7 +67,7 @@ async function groupPortal(group,clear=false){
    try{origin=new URL(data.origin.trim()).origin;}catch{throw new Error('Enter the HTTPS address of your site.');}
    await request('publish',{origin,heading:data.heading});
    setTimeout(()=>groupPortal(group).catch(error=>notify(error.message)),0);
-  },current.active?'Save preview settings':'Publish online');
+ },current.active?'Save and refresh portal':'Publish online');
 }
 function unpublishPortal(group){
  modal('Unpublish this group?','<p>The current client and studio links will stop working.</p>',async()=>{

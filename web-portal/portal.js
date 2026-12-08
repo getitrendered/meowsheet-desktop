@@ -131,12 +131,14 @@ function render(){
   $('client').textContent=project.client;
   $('project').textContent=project.project;
   $('heading').textContent=project.heading||'Designs';
-  $('progress').textContent=project.rows.filter(row=>row.status==='Sent').length+' of '+project.rows.length+' designs done';
+  const active=project.rows.filter(row=>row.status!=='Discarded');
+  const quantity=list=>Math.round((list.reduce((total,row)=>total+(Number(row.qty)||0),0)+Number.EPSILON)*100)/100;
+  $('progress').textContent=quantity(active.filter(row=>row.status==='Sent'||row.status==='Paid'))+' of '+quantity(active)+' designs done';
   document.title=project.project+' · '+project.company;
   rows.replaceChildren(...project.rows.map((row,index)=>{
     const line=element('tr'), date=new Date(row.date+'T00:00:00Z');
     const extra=project.extras[row.id]||{};
-    const status=element('span',row.status==='Sent'?'Done':row.status);
+    const status=element('span',row.status);
     status.className='status';status.dataset.status=row.status;
     const statusCell=element('td');statusCell.append(status);
     line.append(element('td',index+1),element('td',Number.isNaN(date.valueOf())?'—':dateFormat.format(date)),

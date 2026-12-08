@@ -24,7 +24,8 @@ td:nth-child(1),td:nth-child(2),td:nth-child(4){white-space:nowrap;font-variant-
 td:nth-child(3){font-weight:650;min-width:160px;overflow-wrap:anywhere}
 td:nth-child(6){min-width:180px}
 .status{background:#f4eddd;color:#6c4921;border-radius:24px;padding:.23rem .55rem;white-space:nowrap;font-size:.82rem}
-.status[data-status="Sent"]{background:#deefe3;color:#235c39}
+.status[data-status="Sent"],.status[data-status="Paid"]{background:#deefe3;color:#235c39}
+.status[data-status="Discarded"]{background:#f4e9eb;color:#783c4a}
 .status[data-status="Working"],.status[data-status="Changes"]{background:#e8edf4;color:#344760}
 .remark-form textarea{display:block;width:100%;min-height:46px;resize:vertical;border:1px solid var(--line);border-radius:6px;padding:.4rem .5rem;color:inherit}
 .remark-form button,.media button+button{margin-top:.35rem}

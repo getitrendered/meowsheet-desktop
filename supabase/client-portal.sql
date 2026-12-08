@@ -36,10 +36,11 @@ language sql immutable set search_path='' as $$
     'project',left(p->>'project',120),'rows',coalesce((
     select jsonb_agg(jsonb_build_object('id',left(r->>'id',100),'date',left(r->>'date',10),
       'service',left(r->>'service',500),'qty',case when jsonb_typeof(r->'qty')='number' then r->'qty' else '0'::jsonb end,
-      'status',case when r->>'status' in ('Paid','Sent') then 'Sent' else coalesce(left(r->>'status',20),'Pending') end,
+      'status',case when r->>'status' in ('Pending','Working','Changes','Sent','Paid','Discarded')
+        then r->>'status' else 'Pending' end,
       'remarks',left(r->>'remarks',2000)) order by ordinal)
     from jsonb_array_elements(p->'rows') with ordinality as rr(r,ordinal)
-    where jsonb_typeof(r)='object' and length(r->>'id') between 1 and 100 and r->>'status' is distinct from 'Discarded'
+    where jsonb_typeof(r)='object' and length(r->>'id') between 1 and 100
   ),'[]'::jsonb))
 $$;
 revoke all on function meowsheet_client_private.public_document(jsonb) from public, anon, authenticated;
