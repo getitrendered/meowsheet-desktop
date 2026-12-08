@@ -7,35 +7,36 @@ function groupPage(){
   (all.length?'<div class="group-cards">'+all.map(groupCard).join('')+'</div>':empty('No groups match this client.'))+'</div>';
 }
 function groupCard(g){
- const rows=activeGroupRows(g);
- const done=rows.filter(accepted).length, left=rows.length-done;
+ const rows=activeGroupRows(g).map(inlineRow);
+ const remaining=rows.filter(r=>!accepted(r));
+ const total=sum(rows,r=>r.qty), left=sum(remaining,r=>r.qty);
  const paid=rows.length>0&&rows.every(r=>r.status==='Paid');
  const hasDeal=g.deal!=null;
- const status=paid?'Paid in full':!rows.length?'No active work':!left?'Sent':
+ const status=paid?'Paid in full':!rows.length?'No active work':!remaining.length?'Sent':
   rows.some(r=>r.status==='Pending')?'Pending':rows.some(r=>r.status==='Working')?'Working':'Changes';
- const progress=rows.length?Math.round(done*100/rows.length):0;
- const action=(label,key,kind='',disabled=false)=>button(label,key,kind,'',g.id,disabled);
- const sheet=action('View in sheet →','open-group','group-sheet-action');
- const invoice=action('Create invoice','invoice','group-invoice-action',!rows.length);
- const deal=action(hasDeal?'Edit deal':'Group deal','deal','group-deal-action',!rows.length);
- const paidDate=action('Paid date','group-paid-date','group-date-action',!rows.some(r=>r.status==='Paid'));
- const title='<h2>'+action(g.name,'open-group','group-title')+'</h2>';
- const value=hasDeal?action('Agreed '+money(groupValue(g))+' ✎','deal','group-value-link',!rows.length):'<strong>Total '+money(groupValue(g))+'</strong>';
+ const statusClass=paid?'paid-in-full':rows.length?status.toLowerCase():'neutral';
+ const progress=total>0?Math.round((total-left)*100/total):0;
+ const action=(label,key,kind='',disabled=false,glyph='')=>button(label,key,kind,glyph,g.id,disabled);
+ const value=hasDeal?action(money(groupValue(g)),'deal','group-value-link',!rows.length):'<strong>'+money(groupValue(g))+'</strong>';
  return '<article class="group-card'+(paid?' paid-card':'')+'"><header class="group-card-top">'+
-  '<span class="group-type">'+(hasDeal?'Deal group':'Project group')+'</span>'+
-  '<div class="group-card-edit">'+action('Rename','rename-group')+action('Ungroup','ungroup')+'</div></header>'+
-  title+'<div class="group-client">'+esc(nameFor(g.client))+'</div>'+
-  '<div class="group-card-status"><span class="group-remaining '+(left?'has-work':'ready')+'">'+icon(left?'clock':'check')+
-  '<strong>'+left+' left</strong><span>'+(left?'out of '+rows.length:rows.length?'All '+rows.length+' done':'0 active')+'</span></span>'+
-  '<span class="group-status'+(paid?' paid-in-full':'')+'">'+(paid?icon('check'):'')+status+'</span></div>'+
-  '<div class="group-value">'+value+'</div>'+
-  '<div class="group-progress"><div><span>Task progress</span><strong>'+progress+'%</strong></div>'+
-  '<progress aria-label="Task progress" value="'+progress+'" max="100">'+progress+'%</progress></div>'+
-  '<div class="group-card-actions"><div class="group-action-line">'+(paid?sheet+invoice+deal:invoice+action('Mark sent','group-sent','',!left)+
-  action('Mark paid','group-paid','',!rows.length))+'</div><div class="group-action-line">'+(paid?'':deal)+paidDate+
-   action('Add rows','group-add-rows','group-add-action')+action('Launch online','group-portal','tinted')+
-   '<details class="group-portal-menu"><summary aria-label="More project actions">⋯</summary>'+
-   action('Clear portal media','group-clear-media')+'</details>'+(paid?'':groupStatusControl(g,rows.length>0))+'</div></div></article>';
+  '<div class="group-card-identity"><span class="group-type">'+(hasDeal?'Deal group':'Project group')+'</span>'+
+  '<h2>'+action(g.name,'open-group','group-title',false,'chevron')+'</h2>'+
+  '<div class="group-client">'+esc(nameFor(g.client))+'</div></div>'+
+  '<span class="group-status '+statusClass+'">'+(paid?icon('check'):'')+status+'</span></header>'+
+  '<div class="group-card-metrics"><div class="group-value"><span>'+(hasDeal?'Agreed amount':'Project total')+'</span>'+value+'</div>'+
+  (rows.length?'<div class="group-progress"><div><span>'+left+' left of '+total+'</span><strong>'+progress+'%</strong></div>'+
+  '<progress aria-label="Task progress" value="'+progress+'" max="100">'+progress+'%</progress></div>':'')+'</div>'+
+  '<footer class="group-card-actions">'+action('Add rows','group-add-rows','primary',false,'plus')+
+  '<details class="group-actions-menu" name="group-card-actions"><summary class="button">Actions'+icon('down')+'</summary>'+
+  '<div class="group-actions-panel">'+
+  action('View in sheet','open-group','',false,'chevron')+
+  action('Create invoice','invoice','',!rows.length,'file')+action('Launch online','group-portal')+
+  (paid?'':action('Mark sent','group-sent','',!remaining.length)+action('Mark paid','group-paid','',!rows.length)+groupStatusControl(g,rows.length>0))+
+  action(hasDeal?'Edit deal':'Group deal','deal','',!rows.length)+
+  action('Paid date','group-paid-date','',!rows.some(r=>r.status==='Paid'))+
+  action('Rename','rename-group')+action('Ungroup','ungroup')+
+  action('Clear portal media','group-clear-media','danger')+
+  '</div></details></footer></article>';
 }
 function portalSlug(value){
  return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
