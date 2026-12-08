@@ -59,10 +59,10 @@ function jpeg(bitmap,maxSide,quality){
   return canvas.toDataURL('image/jpeg',quality);
 }
 async function copiedImage(){
-  if(!navigator.clipboard?.read)throw new Error('Use Add image if your browser cannot read copied images.');
+  if(!navigator.clipboard?.read)throw new Error('Use Upload if your browser cannot read copied images.');
   let entries;
   try{entries=await navigator.clipboard.read();}
-  catch{throw new Error('Allow clipboard access, or choose Add image.');}
+  catch{throw new Error('Allow clipboard access, or choose Upload.');}
   const item=entries.find(entry=>entry.types.some(type=>type.startsWith('image/')));
   if(!item)throw new Error('Copy an image to the clipboard first.');
   return item.getType(item.types.find(type=>type.startsWith('image/')));
@@ -142,10 +142,20 @@ function mediaCell(row,extra,editor){
       file.value='';
       if(image)uploadPhoto(row,()=>image,tools,feedback);
     });
-    tools.append(control('Add image',()=>file.click()),
-      control('Paste copied image',()=>uploadPhoto(row,copiedImage,tools,feedback)),file);
+    const paste=control('+',()=>uploadPhoto(row,copiedImage,tools,feedback));
+    paste.className='paste-image';
+    paste.title='Paste copied image';
+    paste.setAttribute('aria-label','Paste copied image for '+row.service);
+    const upload=control('Upload',()=>file.click());
+    upload.title='Choose an image from your device';
+    upload.setAttribute('aria-label','Upload image for '+row.service);
+    tools.append(paste,upload,file);
     cell.append(tools,feedback);
-  }else if(!extra.photo){cell.append('—');}
+  }else if(!extra.photo){
+    const unavailable=element('span','Uploads unavailable');
+    unavailable.className='image-unavailable';
+    cell.append(unavailable);
+  }
   return cell;
 }
 function render(){
