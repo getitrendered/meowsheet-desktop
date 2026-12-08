@@ -41,7 +41,7 @@ Set the company logo under **Settings → Business & invoice settings**. Saved i
 ## Client portals on Vercel
 
 1. Run [client-portal.sql](supabase/client-portal.sql) in the workspace project's Supabase SQL Editor. Keep Supabase Realtime public channels enabled for change notifications. The broadcasts carry only a change version.
-2. Import this repository into Vercel. Set **Root Directory** to `web-portal` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the workspace project's endpoint and publishable or legacy anon key. Deploy and use the resulting HTTPS domain.
+2. Import this repository into Vercel with the default **Root Directory**, or choose `web-portal`. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the workspace project's endpoint and publishable or legacy anon key. Deploy and use the resulting HTTPS domain.
 3. Update both Windows PCs. On a group card choose **Launch online**, enter the HTTPS domain and the design-column heading, then publish. **Copy client link** allows viewing and editing client remarks. **Copy private studio link** also enables **Paste image**. Keep the studio link within your team.
 4. Use **Clear portal media** from the group card's menu to remove all reference photos and thumbnails while retaining the designs and remarks. **Unpublish** revokes both links.
 
