@@ -3,6 +3,7 @@ const config=window.portalConfig;
 const token=location.hash.slice(1);
 const $=id=>document.getElementById(id);
 const message=$('message'), rows=$('rows'), drafts=new Map(), photos=new Map();
+const imageUploads=new Set();
 const dateFormat=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'});
 let project, socket, heartbeat, timer, requestedVersion=0, loading=false, observer, reconnectDelay=1000, receivedSignal=0;
 
@@ -57,17 +58,26 @@ function jpeg(bitmap,maxSide,quality){
   context.drawImage(bitmap,0,0,canvas.width,canvas.height);
   return canvas.toDataURL('image/jpeg',quality);
 }
-async function pastePhoto(row,button){
-  button.disabled=true;
+async function copiedImage(){
+  if(!navigator.clipboard?.read)throw new Error('Use Add image if your browser cannot read copied images.');
+  let entries;
+  try{entries=await navigator.clipboard.read();}
+  catch{throw new Error('Allow clipboard access, or choose Add image.');}
+  const item=entries.find(entry=>entry.types.some(type=>type.startsWith('image/')));
+  if(!item)throw new Error('Copy an image to the clipboard first.');
+  return item.getType(item.types.find(type=>type.startsWith('image/')));
+}
+async function uploadPhoto(row,getImage,controls,feedback){
+  if(imageUploads.has(row.id))return;
+  imageUploads.add(row.id);
+  controls.disabled=true;
+  feedback.textContent='Uploading image…';
   try{
-    if(!navigator.clipboard?.read)throw new Error('Use a browser that supports pasting clipboard images.');
-    const entries=await navigator.clipboard.read();
-    const item=entries.find(entry=>entry.types.some(type=>type.startsWith('image/')));
-    if(!item)throw new Error('Copy an image to the clipboard first.');
-    const type=item.types.find(value=>value.startsWith('image/'));
-    const blob=await item.getType(type);
-    if(blob.size>25*1024*1024)throw new Error('Copy a smaller reference image.');
-    const bitmap=await createImageBitmap(blob);
+    const blob=await getImage();
+    if(blob.size>25*1024*1024)throw new Error('Choose an image smaller than 25 MB.');
+    let bitmap;
+    try{bitmap=await createImageBitmap(blob);}
+    catch{throw new Error('Choose a supported image, such as PNG, JPG or WebP.');}
     let photo,thumbnail;
     try{
       photo=jpeg(bitmap,1600,.86);
@@ -77,9 +87,14 @@ async function pastePhoto(row,button){
     }finally{bitmap.close();}
     if(photo.length>1000000||thumbnail.length>60000)throw new Error('This image is too large. Try a smaller screenshot.');
     await call('paste_photo',{row:row.id,photo,thumbnail});
-    await refresh();message.textContent='Reference image saved.';
-  }catch(error){message.textContent=error.message;}
-  finally{button.disabled=false;}
+    await refresh();feedback.textContent='';message.textContent='Reference image saved.';
+  }catch(error){feedback.textContent=error.message;}
+  finally{
+    imageUploads.delete(row.id);
+    controls.disabled=false;
+    const current=[...rows.querySelectorAll('.image-tools')].find(field=>field.dataset.row===row.id);
+    if(current)current.disabled=false;
+  }
 }
 function remarkCell(row,extra){
   const cell=element('td');
@@ -88,10 +103,15 @@ function remarkCell(row,extra){
   }
   const form=element('form');form.className='remark-form';
   const input=element('textarea');input.setAttribute('aria-label','Client remark for '+row.service);
-  input.dataset.row=row.id;input.placeholder='Add a remark';input.maxLength=2000;
+  input.dataset.row=row.id;input.placeholder='Add a remark';input.maxLength=2000;input.rows=1;
   input.value=drafts.get(row.id)??extra.remark??'';
-  input.addEventListener('input',()=>drafts.set(row.id,input.value));
   const saved=element('button','Save remark');saved.type='submit';form.append(input,saved);
+  saved.hidden=input.value===(extra.remark??'');
+  input.addEventListener('input',()=>{
+    if(input.value===(extra.remark??''))drafts.delete(row.id);
+    else drafts.set(row.id,input.value);
+    saved.hidden=!drafts.has(row.id);
+  });
   form.addEventListener('submit',async event=>{
     event.preventDefault();saved.disabled=true;
     try{
@@ -112,7 +132,19 @@ function mediaCell(row,extra,editor){
     cell.append(thumbnail);observer.observe(thumbnail);
   }
   if(editor){
-    const paste=control('Paste image',()=>pastePhoto(row,paste));cell.append(paste);
+    const tools=element('fieldset');tools.className='image-tools';tools.dataset.row=row.id;
+    tools.setAttribute('aria-label','Reference image for '+row.service);
+    tools.disabled=imageUploads.has(row.id);
+    const file=element('input');file.type='file';file.accept='image/*';file.hidden=true;
+    const feedback=element('p');feedback.className='image-feedback';feedback.setAttribute('role','status');
+    file.addEventListener('change',()=>{
+      const image=file.files[0];
+      file.value='';
+      if(image)uploadPhoto(row,()=>image,tools,feedback);
+    });
+    tools.append(control('Add image',()=>file.click()),
+      control('Paste copied image',()=>uploadPhoto(row,copiedImage,tools,feedback)),file);
+    cell.append(tools,feedback);
   }else if(!extra.photo){cell.append('—');}
   return cell;
 }
