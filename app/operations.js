@@ -1,12 +1,12 @@
 function groupPage(){
  const all=state.groups.filter(g=>!groupsClient||g.client===groupsClient)
-  .sort((a,b)=>Number(a.deal!=null)-Number(b.deal!=null));
+  .sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||Number(a.deal!=null)-Number(b.deal!=null));
  const filter='<select id="groups-client" aria-label="Filter groups by client">'+
   options([['','All clients'],...state.clients.map(c=>[c.id,c.name])],groupsClient)+'</select>';
  return '<div class="groups-page">'+heading('Groups',all.length+' groups',filter)+
   (all.length?'<div class="group-cards">'+all.map(groupCard).join('')+'</div>':empty('No groups match this client.'))+'</div>';
 }
-function groupCard(g){
+function groupCard(g,index){
  const rows=activeGroupRows(g).map(inlineRow);
  const remaining=rows.filter(r=>!accepted(r));
  const total=sum(rows,r=>r.qty), left=sum(remaining,r=>r.qty);
@@ -18,6 +18,7 @@ function groupCard(g){
  const progress=total>0?Math.round((total-left)*100/total):0;
  const action=(label,key,kind='',disabled=false,glyph='')=>button(label,key,kind,glyph,g.id,disabled);
  const value=hasDeal?action(money(groupValue(g)),'deal','group-value-link',!rows.length):'<strong>'+money(groupValue(g))+'</strong>';
+ const actionsId='group-actions-'+index;
  return '<article class="group-card'+(paid?' paid-card':'')+'"><header class="group-card-top">'+
   '<div class="group-card-identity"><span class="group-type">'+(hasDeal?'Deal group':'Project group')+'</span>'+
   '<h2>'+action(g.name,'open-group','group-title',false,'chevron')+'</h2>'+
@@ -27,16 +28,20 @@ function groupCard(g){
   (rows.length?'<div class="group-progress"><div><span>'+left+' left of '+total+'</span><strong>'+progress+'%</strong></div>'+
   '<progress aria-label="Task progress" value="'+progress+'" max="100">'+progress+'%</progress></div>':'')+'</div>'+
   '<footer class="group-card-actions">'+action('Add rows','group-add-rows','primary',false,'plus')+
-  '<details class="group-actions-menu" name="group-card-actions"><summary class="button">Actions'+icon('down')+'</summary>'+
-  '<div class="group-actions-panel">'+
-  action('View in sheet','open-group','',false,'chevron')+
-  action('Create invoice','invoice','',!rows.length,'file')+action('Launch online','group-portal')+
-  (paid?'':action('Mark sent','group-sent','',!remaining.length)+action('Mark paid','group-paid','',!rows.length)+groupStatusControl(g,rows.length>0))+
-  action(hasDeal?'Edit deal':'Group deal','deal','',!rows.length)+
-  action('Paid date','group-paid-date','',!rows.some(r=>r.status==='Paid'))+
-  action('Rename','rename-group')+action('Ungroup','ungroup')+
-  action('Clear portal media','group-clear-media','danger')+
-  '</div></details></footer></article>';
+  '<div class="group-card-controls"><button type="button" class="button group-pin" data-action="pin-group" data-id="'+esc(g.id)+
+   '" aria-label="Pin as important" aria-pressed="'+Boolean(g.pinned)+'" title="'+(g.pinned?'Unpin important project':'Pin important project')+'">'+
+   icon('pin')+(g.pinned?'Pinned':'Pin')+'</button>'+
+  '<button type="button" class="button" popovertarget="'+actionsId+'">Actions'+icon('down')+'</button>'+
+  '<div class="group-actions-panel" id="'+actionsId+'" popover="auto" role="group" aria-label="Actions for '+esc(g.name)+'">'+
+  action('View in sheet','open-group','',false,'grid')+
+  action('Create invoice','invoice','',!rows.length,'file')+action('Launch online','group-portal','',false,'globe')+
+  action(hasDeal?'Edit deal':'Group deal','deal','',!rows.length,'cash')+
+  (paid?'':action('Mark sent','group-sent','',!remaining.length,'send')+action('Mark paid','group-paid','',!rows.length,'check')+
+   '<label class="group-status-action">'+icon('sliders')+groupStatusControl(g,rows.length>0)+'</label>')+
+  action('Paid date','group-paid-date','',!rows.some(r=>r.status==='Paid'),'calendar')+
+  action('Rename','rename-group','',false,'pencil')+action('Ungroup','ungroup','',false,'unlink')+
+  action('Clear portal media','group-clear-media','danger',false,'trash')+
+  '</div></div></footer></article>';
 }
 function portalSlug(value){
  return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -55,13 +60,12 @@ async function groupPortal(group,clear=false){
  }
  const pathname='/p/'+[current.project.company,current.project.client,current.project.project].map(portalSlug).join('/');
  const link=current.active?current.origin+pathname+'#'+current.token:'';
- const studio=current.active?current.origin+pathname+'#'+current.studioToken:'';
  modal('Client portal · '+current.project.project,
-  '<p class="dialog-note">Publishing shares this group’s dates, design names, quantities, statuses and worksheet remarks.</p>'+
+  '<p class="dialog-note">Clients can view the group and add remarks or reference images. Design statuses update from MeowSheet.</p>'+
   fields(input('Portal address','origin',current.origin||'',{...full,...req,hint:'https://your-project.vercel.app'}),
    input('Design column heading','heading',current.heading||'Designs',{...full,...req}))+
   (current.active?'<div class="content-gap"></div><div class="actions">'+button('Copy client link','copy-portal-link','primary','',link)+
-   button('Copy private studio link','copy-studio-portal','','',studio)+button('Unpublish','unpublish-portal','danger','',group)+'</div>':''),
+   button('Unpublish','unpublish-portal','danger','',group)+'</div>':''),
   async data=>{
    let origin;
    try{origin=new URL(data.origin.trim()).origin;}catch{throw new Error('Enter the HTTPS address of your site.');}
@@ -70,7 +74,7 @@ async function groupPortal(group,clear=false){
  },current.active?'Save and refresh portal':'Publish online');
 }
 function unpublishPortal(group){
- modal('Unpublish this group?','<p>The current client and studio links will stop working.</p>',async()=>{
+ modal('Unpublish this group?','<p>The client link will stop working.</p>',async()=>{
   await api('/api/client-portal','POST',{action:'unpublish',group});notify('Client portal unpublished.');
  },'Unpublish');
 }

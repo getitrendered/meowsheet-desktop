@@ -42,14 +42,30 @@ function requestTabMode(enabled){
  window.chrome.webview.postMessage('tab-mode\n'+(enabled?'on':'off')+'\n');
 }
 function launcherUpdateDialog(){
+ if(nativeTabModeAvailable){
+  modal('Windows launcher up to date','<p>Tab mode is available in this copy of MeowSheet.</p>');
+  return;
+ }
  modal('Update Windows launcher',
-  '<p>Tab mode uses the Windows launcher to stay on top. MeowSheet can update the launcher here.</p>',
+  '<p>MeowSheet will check your workspace, install the Windows launcher, and reopen automatically.</p>'+
+  '<p id="launcher-progress" role="status"></p>',
   async()=>{
-   const result=await api('/api/launcher/install','POST');
-   setTimeout(()=>modal('Windows launcher ready',
-    '<p>'+ (result.installed?'The new launcher is installed. ':'The launcher on disk already supports Tab mode. ')+
-    'Save your work, choose <strong>Quit MeowSheet</strong> from the Windows tray, and reopen MeowSheet.</p>'),0);
-  },'Download and install');
+   const progress=$('#launcher-progress',dialog);
+   const close=$$('[data-action="close"]',dialog);
+   close.forEach(button=>button.disabled=true);
+   updateBusy=true;
+   try{
+    progress.textContent='Checking your workspace…';
+    await confirmWorkspaceForRestart();
+    progress.textContent='Installing the launcher…';
+    await api('/api/launcher/install','POST');
+    progress.textContent='Restarting MeowSheet…';
+    updateBusy=false;
+    await api('/api/launcher/restart','POST');
+    setTimeout(()=>notify('The launcher is ready. If MeowSheet hasn’t reopened, use Update Windows launcher to retry.'),15500);
+   }catch(error){progress.textContent='';throw error;}
+   finally{updateBusy=false;close.forEach(button=>button.disabled=false);}
+  },'Install and restart');
 }
 window.desktopStartupChanged=enabled=>{
  if(enabled)window.chrome?.webview?.postMessage('startup\noff\n');
@@ -217,7 +233,6 @@ const actionHandlers={
  'group-clear-media':key=>groupPortal(key,true),
  'unpublish-portal':unpublishPortal,
  'copy-portal-link':async link=>{await navigator.clipboard.writeText(link);notify('Client link copied.');},
- 'copy-studio-portal':async link=>{await navigator.clipboard.writeText(link);notify('Private studio link copied. Open it in your browser to paste reference images.');},
  retry:()=>load(true),close:()=>dialog.close(),back:goBack,row:()=>addRow(),cell:(_,b)=>editCell(b),
  multiple:()=>clientId?addMultiple():editClient(),smart:smartUpdate,group:()=>groupEditor(false),'add-group':()=>groupEditor(true),
  'create-empty-group':()=>groupEditor(false,true),'isolate-group':isolateGroup,'exit-isolation':exitIsolation,
@@ -228,6 +243,15 @@ const actionHandlers={
  fold:key=>{if(folded.has(key))folded.delete(key);else folded.add(key);paintWorksheet();},
  deal:key=>groupDeal(findRecord(state.groups,key)),invoice:key=>invoiceEditor(findRecord(state.groups,key)),
  'rename-group':key=>renameGroup(findRecord(state.groups,key)),'ungroup':key=>ungroup(findRecord(state.groups,key)),
+ 'pin-group':async(key,control)=>{
+  const pinned=control.getAttribute('aria-pressed')!=='true';
+  await change(d=>{
+   const group=findRecord(d.groups,key);
+   if(!group)throw new Error('This project group is no longer available.');
+   group.pinned=pinned;
+  },pinned?'Project pinned.':'Project unpinned.');
+  $$('[data-action="pin-group"]',view).find(button=>button.dataset.id===key)?.focus({preventScroll:!pinned});
+ },
  'group-sent':key=>markGroupSent(findRecord(state.groups,key)),'group-paid':key=>markGroupPaid(findRecord(state.groups,key)),
  'group-paid-date':key=>editGroupPaidDate(findRecord(state.groups,key)),
  'group-add-rows':key=>{
@@ -320,9 +344,28 @@ document.addEventListener('click',async e=>{
  if(nav){go(nav.dataset.page);return;}
  const b=e.target.closest('[data-action]');
  if(!b)return;
+ b.closest('.group-actions-panel:popover-open')?.hidePopover();
  try{await actionHandlers[b.dataset.action]?.(b.dataset.id,b);}
  catch(error){notify(error.message);}
 });
+view.addEventListener('beforetoggle',e=>{
+ const panel=e.target;
+ if(e.newState!=='open'||!panel.classList.contains('group-actions-panel'))return;
+ const anchor=panel.previousElementSibling.getBoundingClientRect();
+ const {clientWidth:width,clientHeight:height}=document.documentElement;
+ const margin=12,gap=6, panelWidth=Math.min(344,width-margin*2);
+ const below=height-anchor.bottom-gap-margin, above=anchor.top-gap-margin;
+ const openBelow=below>=245||below>=above;
+ panel.style.left=Math.max(margin,Math.min(anchor.right-panelWidth,width-panelWidth-margin))+'px';
+ panel.style.top=openBelow?anchor.bottom+gap+'px':'auto';
+ panel.style.bottom=openBelow?'auto':height-anchor.top+gap+'px';
+ panel.style.maxHeight=Math.max(0,openBelow?below:above)+'px';
+},true);
+window.addEventListener('resize',()=>$('.group-actions-panel:popover-open',view)?.hidePopover());
+document.addEventListener('scroll',e=>{
+ const panel=$('.group-actions-panel:popover-open',view);
+ if(panel&&!panel.contains(e.target))panel.hidePopover();
+},true);
 view.addEventListener('contextmenu',e=>{
  const row=e.target.closest('[data-row]');
  if(!row)return;
@@ -391,6 +434,7 @@ view.addEventListener('change',e=>{
  if(el.id==='groups-client'){groupsClient=el.value;render();}
  if(el.dataset.groupStatus&&el.value){
   const status=el.value;el.value='';
+  el.closest('.group-actions-panel:popover-open')?.hidePopover();
   Promise.resolve(setGroupStatus(findRecord(state.groups,el.dataset.groupStatus),status)).catch(error=>notify(error.message));
  }
 });

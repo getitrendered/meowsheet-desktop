@@ -181,13 +181,16 @@ async function installDesktopUpdate(){
   $('.form-actions',dialog).insertAdjacentHTML('beforeend',button('Try again','install-update','primary','export'));
  }finally{clearInterval(timer);updateBusy=false;}
 }
+async function confirmWorkspaceForRestart(){
+ if(saving||businessDirty||inlineEdits.size)throw new Error('Finish saving your edits, then open Desktop updates again.');
+ await load();
+ if(!reachable||mode==='shared-offline')throw new Error('MeowSheet could not confirm your workspace. Reconnect and try again.');
+}
 async function restartDesktopUpdate(_,control){
  const status=$('.error-text',dialog);
- if(saving||businessDirty||inlineEdits.size){status.textContent='Finish saving your edits, then open Desktop updates again.';return;}
  control.disabled=true;updateBusy=true;
  try{
-  await load();
-  if(!reachable||mode==='shared-offline')throw new Error('MeowSheet could not confirm your workspace. Reconnect and try again.');
+  await confirmWorkspaceForRestart();
   status.textContent=(mode==='shared'?'Shared workspace':'Local workspace')+' saved. Restarting…';
   await api('/api/updates/restart','POST');
  }catch(error){status.textContent=error.message;control.disabled=false;updateBusy=false;}

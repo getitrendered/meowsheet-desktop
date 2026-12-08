@@ -16,7 +16,7 @@ MeowSheet checks GitHub on startup and shows release notes in the app when it fi
 
 The Windows bootstrap is required for first-time setup and the change from the original Edge app window to the native title bar. Regular app updates are published separately from the bootstrap executable.
 
-The Windows launcher exits when you close the window and removes the app's automatic startup entry. In an existing installation, use **Settings → Desktop updates → Update Windows launcher** if Tab mode asks for an updated launcher. After installing it, quit from the tray and reopen MeowSheet. Reminders and cat pings run while the app is open.
+The Windows launcher exits when you close the window and removes the app's automatic startup entry. If Tab mode asks for an updated launcher, use **Settings → Desktop updates → Update Windows launcher → Install and restart**. MeowSheet checks the workspace and reopens automatically. Reminders and cat pings run while the app is open.
 
 **Tab mode** uses the v1.0.29 Windows launcher to show open work for the selected client in a small, resizable window that stays on top. Edit service names or statuses directly, and use **Columns** to choose additional fields.
 
@@ -42,7 +42,7 @@ Set the company logo under **Settings → Business & invoice settings**. Saved i
 
 1. Run [client-portal.sql](supabase/client-portal.sql) in the workspace project's Supabase SQL Editor. Keep Supabase Realtime public channels enabled for change notifications. The broadcasts carry only a change version.
 2. Import this repository into Vercel with the default **Root Directory**, or choose `web-portal`. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the workspace project's endpoint and publishable or legacy anon key. Deploy and use the resulting HTTPS domain.
-3. Update both Windows PCs. On a group card choose **Launch online**, enter the HTTPS domain and the design-column heading, then publish. **Copy client link** allows viewing and editing client remarks. **Copy private studio link** also enables **Paste image**. Keep the studio link within your team.
+3. Update both Windows PCs. On a group card choose **Actions → Launch online**, enter the HTTPS domain and the design-column heading, then publish. Use **Copy client link** to share the project. People with the link can edit client remarks and upload or paste reference images. Design status comes from MeowSheet.
 4. Use **Clear portal media** from the group card's menu to remove all reference photos and thumbnails while retaining the designs and remarks. **Unpublish** revokes both links.
 
 Portal pages start numbering at one and show dates, designs, quantities, statuses, remarks and reference images. Prices, advances, internal totals and payment status are excluded from the portal data. Saved changes to visible fields update the portal. The app does not poll for portal changes, and full-size reference images load on demand.

@@ -100,7 +100,7 @@ const reactionLibrary=fs.existsSync(stickerManifest)?JSON.parse(fs.readFileSync(
 const stickers=new Map(reactionLibrary.stickers.filter(sticker=>/^[a-z-]+$/.test(sticker.id)).map(sticker=>[sticker.id,sticker]));
 const reactionInbox=[];
 const sourceTables = ['workspaces','clients','work_items','project_groups','deal_groups','payment_receipts','invoices'];
-let installing = false, installingLauncher = false;
+let installing = false, installingLauncher = false, launcherRestartReady = false;
 let progress = {received:0,total:0};
 const files = new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
@@ -320,7 +320,7 @@ async function flushPortalChanges(){
     else if(++portalFailures<=3)portalRetry=setTimeout(flushPortalChanges,2000*2**(portalFailures-1));
   }finally{portalSending=false;}
 }
-const portalToken=(code,id,kind)=>keyFor(code,'client-portal:'+kind+':'+id).subarray(0,16).toString('base64url');
+const portalToken=(code,id)=>keyFor(code,'client-portal:view:'+id).subarray(0,16).toString('base64url');
 async function managePortal(req,res){
   const code=setting.get('shared')?.value, cache=sharedCache();
   if(!source||!code||!cache)return json(res,409,{error:'Open the shared workspace before publishing a group.'});
@@ -338,15 +338,12 @@ async function managePortal(req,res){
     try{target=new URL(origin);}catch{}
     if(!target||target.protocol!=='https:'||target.username||target.password||target.origin!==origin)
       return json(res,400,{error:'Enter the HTTPS address of the Vercel portal.'});
-    const hash=kind=>crypto.createHash('sha256').update(portalToken(code,id,kind)).digest('hex');
-    Object.assign(data,{heading:heading.trim(),origin,id,hash:hash('view'),studioHash:hash('studio'),revision:cache.version,document});
+    const hash=crypto.createHash('sha256').update(portalToken(code,id)).digest('hex');
+    Object.assign(data,{heading:heading.trim(),origin,id,hash,studioHash:crypto.randomBytes(32).toString('hex'),revision:cache.version,document});
   }
   const result=await portalOwner(code,action,data);
   if(action==='publish')setSetting.run('client-portal-origin',origin);
-  if(result.active){
-    result.token=portalToken(code,result.id,'view');
-    result.studioToken=portalToken(code,result.id,'studio');
-  }
+  if(result.active)result.token=portalToken(code,result.id);
   const defaultOrigin=new URL(source.url).hostname==='vlalwufschcbfvozcseb.supabase.co'
     ? 'https://gir-client-viewer.vercel.app':undefined;
   return json(res,200,{...result,origin:result.origin||setting.get('client-portal-origin')?.value||defaultOrigin,project:document});
@@ -474,8 +471,21 @@ const server=http.createServer(async (req,res)=>{
     if(req.method==='POST'&&url.pathname==='/api/launcher/install'){
       if(installingLauncher)return json(res,409,{error:'The launcher update is already running.'});
       installingLauncher=true;
-      try{return json(res,200,{installed:await updates.installLauncher(packaged)});}
+      try{
+        const installed=await updates.installLauncher(packaged);
+        launcherRestartReady=true;
+        return json(res,200,{installed});
+      }
       finally{installingLauncher=false;}
+    }
+    if(req.method==='POST'&&url.pathname==='/api/launcher/restart'){
+      if(!launcherRestartReady||activeWorkspaceWrites)return json(res,409,{error:'Finish installing the launcher and saving your workspace before restarting.'});
+      launcherRestartReady=false;
+      try{
+        db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+        await updates.restartLauncher(packaged);
+        return json(res,200,{restarting:true});
+      }catch(error){launcherRestartReady=true;throw error;}
     }
     if(url.pathname==='/api/workspace/events'&&req.method==='GET'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});

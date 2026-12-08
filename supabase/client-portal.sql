@@ -127,16 +127,14 @@ declare
   row_key text := p_data->>'row';
   note text := p_data->>'remark';
   photo_data text;
-  editor boolean;
 begin
   if p_token is null or p_token !~ '^[A-Za-z0-9_-]{22}$' then return jsonb_build_object('error','unavailable'); end if;
   select * into project from meowsheet_client_private.projects where
-    (token_hash=sha256(convert_to(p_token,'UTF8')) or studio_hash=sha256(convert_to(p_token,'UTF8'))) and active;
+    token_hash=sha256(convert_to(p_token,'UTF8')) and active;
   if not found then return jsonb_build_object('error','unavailable'); end if;
-  editor := project.studio_hash=sha256(convert_to(p_token,'UTF8'));
   if p_action='read' then
     if p_data->>'version'=project.event_version::text then return jsonb_build_object('unchanged',true); end if;
-    return project.document||jsonb_build_object('heading',project.heading,'editor',editor,
+    return project.document||jsonb_build_object('heading',project.heading,'editor',true,
       'topic','meowsheet-portal:'||encode(project.token_hash,'hex'),'version',project.event_version,'extras',coalesce((
       select jsonb_object_agg(e.row_id,jsonb_build_object('remark',e.remark,'photo',e.photo is not null,'photoVersion',e.photo_version))
       from meowsheet_client_private.extras e where e.project_id=project.id and exists
@@ -161,7 +159,7 @@ begin
     perform meowsheet_client_private.signal(project.id);
     return jsonb_build_object('ok',true);
   end if;
-  if p_action='paste_photo' and editor and length(p_data->>'photo')<=1000000 and length(p_data->>'thumbnail')<=60000
+  if p_action='paste_photo' and length(p_data->>'photo')<=1000000 and length(p_data->>'thumbnail')<=60000
       and (p_data->>'photo') ~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$'
       and (p_data->>'thumbnail') ~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$' then
     insert into meowsheet_client_private.extras(project_id,row_id,photo,thumbnail)

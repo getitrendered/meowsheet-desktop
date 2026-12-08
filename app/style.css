@@ -69,16 +69,21 @@ dialog{border:1px solid #e6e0f3;border-radius:17px;padding:0;width:min(580px,cal
 .group-progress progress{display:block;width:100%;height:6px;appearance:none;border:0;border-radius:8px;overflow:hidden;background:#dfe9e2;color:#13804f}
 .group-progress progress::-webkit-progress-bar{background:#dfe9e2}
 .group-progress progress::-webkit-progress-value{background:#13804f;border-radius:8px}
-.group-card-actions{display:grid}
-.group-card-actions>.primary,.group-actions-menu{grid-area:1/1}
-.group-card-actions>.primary{z-index:1;align-self:start;justify-self:start}
-.group-actions-menu summary{display:flex;width:max-content;margin-left:auto;list-style:none}
-.group-actions-menu summary::-webkit-details-marker{display:none}
-.group-actions-menu[open] summary svg{transform:rotate(180deg)}
-.group-actions-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:5px;margin-top:10px;padding:8px;border:1px solid #e1ebe4;border-radius:9px;background:#fff}
-.group-actions-panel .button,.group-actions-panel .group-set-status{min-height:32px;min-width:0;width:100%;white-space:normal}
-.group-actions-panel .button{justify-content:flex-start;border-color:transparent;text-align:left}
-.group-actions-panel .group-set-status{padding:6px 9px;font-size:12px}
+.group-card-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.group-card-controls{display:flex;align-items:center;gap:6px}
+.group-card-controls:has(.group-actions-panel:popover-open)>[popovertarget] svg{transform:rotate(180deg)}
+.group-card .group-pin{color:#9c3437;background:#fff1f0;border-color:#edcbc9}
+.group-card .group-pin:hover{background:#fae3e1}
+.group-card .group-pin[aria-pressed="true"]{color:#fff;background:#a93437;border-color:#a93437}
+.group-card .group-pin[aria-pressed="true"]:hover{background:#922b2d}
+.group-actions-panel:popover-open{display:grid}
+.group-actions-panel{position:fixed;inset:auto;margin:0;width:min(344px,calc(100vw - 24px));grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 6px;padding:7px;border:1px solid #cddfd3;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 12px 32px #15372735;overflow:auto;overscroll-behavior:contain}
+.group-actions-panel::backdrop{background:#20382d24;backdrop-filter:blur(3px)}
+.group-actions-panel .button,.group-status-action{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:34px;min-width:0;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:7px;text-align:left;white-space:normal}
+.group-actions-panel svg{width:15px;height:15px;color:#426453}
+.group-actions-panel .danger svg{color:inherit}
+.group-status-action:hover,.group-status-action:focus-within{background:#f1f8f2;border-color:#c3ddc9}
+.group-status-action .group-set-status{flex:1;padding:0;border:0;background:transparent;color:inherit;font-size:12px}
 .worksheet .group-row:focus td{background:#eae2ff}
 
 /* Light worksheet and centered navigation */

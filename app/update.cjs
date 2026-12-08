@@ -1,8 +1,10 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
+const {setTimeout:delay} = require('node:timers/promises');
 
 const repository = 'getitrendered/meowsheet-desktop';
 const assetName = 'MeowSheet-Update.json';
@@ -87,6 +89,42 @@ async function replaceWindowsLauncher(staged,target,backup){
       MEOWSHEET_ACTIVE_LAUNCHER:target,MEOWSHEET_PREVIOUS_LAUNCHER:backup}});
 }
 
+async function restartLauncher(packaged){
+  if(process.platform!=='win32')throw new Error('Launcher restart is supported on Windows.');
+  const target=path.join(path.dirname(packaged),'MeowSheet.exe');
+  const powershell=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const signal=path.join(os.tmpdir(),'meowsheet-restart-'+crypto.randomUUID());
+  // Give the helper its own Windows console so it stays alive after the app closes this bridge.
+  const command=`
+    $ErrorActionPreference = 'Stop'
+    $launcher = Get-Process -Id ([int]$env:MEOWSHEET_LAUNCHER_PID)
+    $target = $env:MEOWSHEET_ACTIVE_LAUNCHER
+    $previous = [regex]::Escape($target) + '\\.before-launcher-[a-f0-9-]{36}$'
+    if (($launcher.Path -ine $target -and $launcher.Path -notmatch ('^' + $previous)) -or
+        $launcher.MainWindowHandle -eq 0 -or -not [IO.File]::Exists($target)) { exit 1 }
+    [IO.File]::WriteAllText($env:MEOWSHEET_RESTART_SIGNAL,'ready')
+    Start-Sleep -Milliseconds 850
+    if ($launcher.CloseMainWindow() -and $launcher.WaitForExit(12000)) {
+      [Diagnostics.Process]::Start($target) | Out-Null
+    }
+  `;
+  const encoded=Buffer.from(command,'utf16le').toString('base64');
+  try{
+    await promisify(execFile)(powershell,['-NoProfile','-NonInteractive','-Command',
+      "$ErrorActionPreference='Stop'; Start-Process -FilePath $env:MEOWSHEET_RESTART_POWERSHELL -ArgumentList ('-NoProfile','-NonInteractive','-EncodedCommand',$env:MEOWSHEET_RESTART_SCRIPT) -WindowStyle Hidden"],
+      {windowsHide:true,timeout:5000,env:{...process.env,MEOWSHEET_RESTART_POWERSHELL:powershell,
+        MEOWSHEET_RESTART_SCRIPT:encoded,MEOWSHEET_RESTART_SIGNAL:signal,
+        MEOWSHEET_LAUNCHER_PID:String(process.ppid),MEOWSHEET_ACTIVE_LAUNCHER:target}});
+    for(let attempt=0;attempt<50;attempt++){
+      if(fs.existsSync(signal))return;
+      await delay(100);
+    }
+    throw new Error('The launcher did not accept the restart.');
+  }catch{
+    throw new Error('MeowSheet could not start the Windows launcher restart.');
+  }finally{fs.rmSync(signal,{force:true});}
+}
+
 async function installLauncher(packaged,request=fetch,replace=replaceWindowsLauncher){
   if(path.basename(packaged).toLowerCase()!=='app'||!fs.existsSync(path.join(packaged,'bootstrap.cjs')))
     throw new Error('Open the installed MeowSheet Windows app to update its launcher.');
@@ -140,4 +178,4 @@ function activate(directory,current){
   return version;
 }
 
-module.exports={check,install,installLauncher,pending,activate,payloadFiles,isVersion,compare};
+module.exports={check,install,installLauncher,restartLauncher,pending,activate,payloadFiles,isVersion,compare};
