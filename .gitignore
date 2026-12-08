@@ -3,3 +3,4 @@
 /app/supabase.json
 *.sqlite*
 /node_modules/
+/web-portal/dist/

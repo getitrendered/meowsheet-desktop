@@ -202,6 +202,11 @@ async function notifyDesktopUpdate(version){
 window.openDesktopNotification=kind=>go(kind==='notice'?'Notice Board':'Settings');
 const actionHandlers={
  'tab-mode':()=>requestTabMode(!tabMode),
+ 'group-portal':key=>groupPortal(key),
+ 'group-clear-media':key=>groupPortal(key,true),
+ 'unpublish-portal':unpublishPortal,
+ 'copy-portal-link':async link=>{await navigator.clipboard.writeText(link);notify('Client link copied.');},
+ 'copy-studio-portal':async link=>{await navigator.clipboard.writeText(link);notify('Private studio link copied. Open it in your browser to paste reference images.');},
  retry:()=>load(true),close:()=>dialog.close(),back:goBack,row:()=>addRow(),cell:(_,b)=>editCell(b),
  multiple:()=>clientId?addMultiple():editClient(),smart:smartUpdate,group:()=>groupEditor(false),'add-group':()=>groupEditor(true),
  'create-empty-group':()=>groupEditor(false,true),'isolate-group':isolateGroup,'exit-isolation':exitIsolation,
@@ -219,8 +224,14 @@ const actionHandlers={
   modal('Add rows · '+g.name,'<div class="actions">'+button('Add one row','group-add-one','primary','plus',key)+
    button('Add multiples','group-add-many','tinted','plus',key)+'</div>');
  },
- 'group-add-one':key=>addRow('','',findRecord(state.groups,key)),
- 'group-add-many':key=>addMultiple(findRecord(state.groups,key)),
+ 'group-add-one':key=>{
+  const group=findRecord(state.groups,key);
+  if(group)addRow('','',group);else notify('This project group is no longer available.');
+ },
+ 'group-add-many':key=>{
+  const group=findRecord(state.groups,key);
+  if(group)addMultiple(group);else notify('This project group is no longer available.');
+ },
  'select-group':key=>{
   const ids=filteredRows().filter(r=>r.group===key).map(r=>r.id);
   const all=ids.every(id=>selected.has(id));

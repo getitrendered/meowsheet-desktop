@@ -33,7 +33,45 @@ function groupCard(g){
   '<progress aria-label="Task progress" value="'+progress+'" max="100">'+progress+'%</progress></div>'+
   '<div class="group-card-actions"><div class="group-action-line">'+(paid?sheet+invoice+deal:invoice+action('Mark sent','group-sent','',!left)+
   action('Mark paid','group-paid','',!rows.length))+'</div><div class="group-action-line">'+(paid?'':deal)+paidDate+
-   action('Add rows','group-add-rows','group-add-action')+(paid?'':groupStatusControl(g,rows.length>0))+'</div></div></article>';
+   action('Add rows','group-add-rows','group-add-action')+action('Launch online','group-portal','tinted')+
+   '<details class="group-portal-menu"><summary aria-label="More project actions">⋯</summary>'+
+   action('Clear portal media','group-clear-media')+'</details>'+(paid?'':groupStatusControl(g,rows.length>0))+'</div></div></article>';
+}
+function portalSlug(value){
+ return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,36).replace(/-$/,'')||'project';
+}
+async function groupPortal(group,clear=false){
+ if(!state.groups.some(g=>g.id===group))return;
+ const request=(action,fields={})=>api('/api/client-portal','POST',{action,group,...fields});
+ const current=await request('status');
+ if(clear){
+  if(!current.active){notify('This group has no live portal.');return;}
+  modal('Clear portal media?','<p>Remove all reference images for '+esc(current.project.project)+'. Design details and remarks stay on the portal.</p>',async()=>{
+   await request('clear_media');notify('Portal media cleared.');
+  },'Clear media');
+  return;
+ }
+ const pathname='/p/'+[current.project.company,current.project.client,current.project.project].map(portalSlug).join('/');
+ const link=current.active?current.origin+pathname+'#'+current.token:'';
+ const studio=current.active?current.origin+pathname+'#'+current.studioToken:'';
+ modal('Client portal · '+current.project.project,
+  '<p class="dialog-note">Publishing shares this group’s dates, design names, quantities, statuses and worksheet remarks.</p>'+
+  fields(input('Portal address','origin',current.origin||'',{...full,...req,hint:'https://your-project.vercel.app'}),
+   input('Design column heading','heading',current.heading||'Designs',{...full,...req}))+
+  (current.active?'<div class="content-gap"></div><div class="actions">'+button('Copy client link','copy-portal-link','primary','',link)+
+   button('Copy private studio link','copy-studio-portal','','',studio)+button('Unpublish','unpublish-portal','danger','',group)+'</div>':''),
+  async data=>{
+   let origin;
+   try{origin=new URL(data.origin.trim()).origin;}catch{throw new Error('Enter the HTTPS address of your site.');}
+   await request('publish',{origin,heading:data.heading});
+   setTimeout(()=>groupPortal(group).catch(error=>notify(error.message)),0);
+  },current.active?'Save preview settings':'Publish online');
+}
+function unpublishPortal(group){
+ modal('Unpublish this group?','<p>The current client and studio links will stop working.</p>',async()=>{
+  await api('/api/client-portal','POST',{action:'unpublish',group});notify('Client portal unpublished.');
+ },'Unpublish');
 }
 function groupStatusControl(g,enabled){
  return '<select class="group-set-status" data-group-status="'+esc(g.id)+'" aria-label="Set status for '+esc(g.name)+'"'+

@@ -310,6 +310,7 @@ function groupQuantityProgress(rows){
 }
 function worksheetGroup(g,members){
  const isolated=isolation?.id===g.id, closed=!isolated&&folded.has(g.id), active=activeGroupRows(g);
+ const serials=closed?null:new Map(state.items.filter(row=>row.group===g.id).map((row,index)=>[row.id,index+1]));
  const completed=active.filter(accepted).length, paid=active.filter(r=>r.status==='Paid').length;
  return '<tr class="group-row" data-sheet-group="'+esc(g.id)+'" tabindex="-1"><td colspan="10"><div class="group-head">'+
    (isolated||!members.length?'':button(closed?'Expand':'Collapse','fold','icon',closed?'chevron':'down',g.id))+
@@ -319,7 +320,7 @@ function worksheetGroup(g,members){
    button('Mark sent','group-sent','','',g.id,completed===active.length)+button('Mark paid','group-paid','','',g.id,paid===active.length)+groupStatusControl(g,active.length&&paid<active.length)+
    button(g.deal==null?'Group deal':'Edit deal','deal','','',g.id,!active.length)+button('Paid date','group-paid-date','','',g.id,!paid)+
    button('Add rows','group-add-rows','tinted','plus',g.id)+button('Rename','rename-group','','',g.id)+button('Ungroup','ungroup','','',g.id)+'</div></div></td></tr>'+
-   (closed?'':members.map(rowHtml).join(''));
+   (closed?'':members.map(row=>rowHtml(row,serials.get(row.id))).join(''));
 }
 function paintWorksheet(){
  const target=$('#worksheet-rows');
@@ -411,11 +412,11 @@ async function createDraftRow(row,next){
   notify(error.message);
  }finally{delete row.dataset.saving;}
 }
-function rowHtml(r){
+function rowHtml(r,displaySerial=r.serial){
  r=inlineRow(r);
  const field=(name,value,kind='')=>'<button type="button" class="cell '+kind+'" data-action="cell" data-id="'+esc(r.id)+'" data-field="'+name+'" title="'+esc(value)+'">'+esc(value||'—')+'</button>';
- return '<tr data-row="'+esc(r.id)+'" class="'+(selected.has(r.id)?'selected':'')+'"><td><input type="checkbox" aria-label="Select row '+esc(r.serial)+'" data-select="'+esc(r.id)+'"'+(selected.has(r.id)?' checked':'')+'></td><td class="serial">'+
-  '<button type="button" class="row-number" aria-label="Select row '+esc(r.serial)+' by number" title="Drag or Shift-click for a range · Ctrl-click to toggle">'+esc(r.serial)+'</button></td>'+
+ return '<tr data-row="'+esc(r.id)+'" class="'+(selected.has(r.id)?'selected':'')+'"><td><input type="checkbox" aria-label="Select row '+esc(displaySerial)+'" data-select="'+esc(r.id)+'"'+(selected.has(r.id)?' checked':'')+'></td><td class="serial">'+
+  '<button type="button" class="row-number" aria-label="Select row '+esc(displaySerial)+' by number" title="Drag or Shift-click for a range · Ctrl-click to toggle">'+esc(displaySerial)+'</button></td>'+
   '<td>'+field('date',fmtDate(r.date))+'</td><td>'+field('service',r.service,'service')+'</td><td class="num">'+field('qty',String(r.qty??''))+'</td><td class="num">'+field('rate',r.rate==null?'':num(r.rate) || r.rate)+'</td><td class="num" data-work-total>'+money(valueOf(r))+'</td><td><button type="button" class="chip '+esc(r.status.toLowerCase())+'" data-action="cell" data-field="status" data-id="'+esc(r.id)+'"><i></i>'+esc(r.status)+'</button></td><td class="num">'+field('advance',money(r.advance))+'</td><td>'+field('remarks',r.remarks)+'</td></tr>';
 }
 function activeGroupRows(g,source=state){return source.items.filter(r=>r.group===g.id&&r.status!=='Discarded');}

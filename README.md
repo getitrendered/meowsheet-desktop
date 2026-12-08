@@ -38,6 +38,15 @@ Open **Settings → Backups → View backups** to see the daily snapshots saved 
 
 Set the company logo under **Settings → Business & invoice settings**. Saved invoices open from the **Invoices** tab and can be printed or saved as PDF. Historical line items are reconstructed only when the original import has a unique match.
 
+## Client portals on Vercel
+
+1. Run [client-portal.sql](supabase/client-portal.sql) in the workspace project's Supabase SQL Editor. Keep Supabase Realtime public channels enabled for change notifications. The broadcasts carry only a change version.
+2. Import this repository into Vercel. Set **Root Directory** to `web-portal` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the workspace project's endpoint and publishable or legacy anon key. Deploy and use the resulting HTTPS domain.
+3. Update both Windows PCs. On a group card choose **Launch online**, enter the HTTPS domain and the design-column heading, then publish. **Copy client link** allows viewing and editing client remarks. **Copy private studio link** also enables **Paste image**. Keep the studio link within your team.
+4. Use **Clear portal media** from the group card's menu to remove all reference photos and thumbnails while retaining the designs and remarks. **Unpublish** revokes both links.
+
+Portal pages start numbering at one and show dates, designs, quantities, statuses, remarks and reference images. Prices, advances, internal totals and payment status are excluded from the portal data. Saved changes to visible fields update the portal. The app does not poll for portal changes, and full-size reference images load on demand.
+
 ## Data
 
 The public release starts with an empty local workspace. A private bootstrap can include a workbook seed and a read-only Supabase configuration. Any existing local SQLite workspace takes precedence over bundled seed data. Release updates contain application files only.

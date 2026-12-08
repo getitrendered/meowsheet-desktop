@@ -254,6 +254,101 @@ function cacheShared(version,state){
   const previous=sharedCache();
   if(!previous||previous.version<=version)setSetting.run('shared-cache',JSON.stringify({version,state}));
 }
+function portalDocuments(state){
+  const clients=new Map(state.clients.map(c=>[c.id,c.name]));
+  const documents=new Map(state.groups.map(g=>[g.id,{
+    company:state.settings.business||'Get It Rendered',client:clients.get(g.client)||'Client',project:g.name,rows:[]
+  }]));
+  for(const row of state.items){
+    const document=documents.get(row.group);
+    if(!document||row.status==='Discarded')continue;
+    document.rows.push({id:row.id,date:row.date,service:row.service,qty:Number(row.qty)||0,
+      status:row.status==='Paid'?'Sent':row.status,remarks:row.remarks??''});
+  }
+  return documents;
+}
+let portalReady;
+async function portalOwner(code,action,data){
+  const response=await fetch(new URL('/rest/v1/rpc/meowsheet_portal_owner',source.url),{
+    method:'POST',headers:{apikey:source.key,'Content-Type':'application/json'},
+    body:JSON.stringify({p_access:keyFor(code,'access').toString('hex'),p_action:action,p_data:data}),
+    redirect:'error',signal:AbortSignal.timeout(8500)
+  });
+  if(response.status===404){portalReady=false;throw new Error('Install the client portal SQL in your Supabase project first.');}
+  if(!response.ok)throw new Error('Could not reach the client portal.');
+  const result=await response.json();
+  portalReady=true;
+  if(result.error)throw new Error(result.error==='stale'?'Sync the shared workspace before publishing.':'The client portal could not apply this change.');
+  return result;
+}
+const pendingPortals=new Map();
+let portalSending=false, portalRetry=0, portalFailures=0;
+function syncPortals(code,revision,previous,next){
+  if(!previous||portalReady===false)return;
+  const before=portalDocuments(previous), after=portalDocuments(next);
+  for(const group of new Set([...before.keys(),...after.keys()])){
+    const document=after.get(group)??null;
+    if(JSON.stringify(before.get(group))!==JSON.stringify(document))pendingPortals.set(group,{code,revision,group,document});
+  }
+  if(pendingPortals.size){portalFailures=0;flushPortalChanges();}
+}
+async function flushPortalChanges(){
+  if(portalSending||!pendingPortals.size)return;
+  clearTimeout(portalRetry);
+  portalSending=true;
+  try{
+    while(pendingPortals.size){
+      const first=pendingPortals.values().next().value;
+      if(setting.get('shared')?.value!==first.code){pendingPortals.delete(first.group);continue;}
+      const entries=[...pendingPortals.values()].filter(item=>item.code===first.code&&item.revision===first.revision);
+      let batch=[];
+      const send=async()=>{
+        await portalOwner(first.code,'sync',{revision:first.revision,projects:batch.map(({group,document})=>({group,document}))});
+        for(const item of batch)if(pendingPortals.get(item.group)===item)pendingPortals.delete(item.group);
+      };
+      let bytes=0;
+      for(const entry of entries){
+        const size=Buffer.byteLength(JSON.stringify(entry));
+        if(bytes+size>950000&&batch.length){await send();batch=[];bytes=0;}
+        batch.push(entry);bytes+=size;
+      }
+      if(batch.length)await send();
+    }
+    portalFailures=0;
+  }catch{
+    if(portalReady===false)pendingPortals.clear();
+    else if(++portalFailures<=3)portalRetry=setTimeout(flushPortalChanges,2000*2**(portalFailures-1));
+  }finally{portalSending=false;}
+}
+const portalToken=(code,id,kind)=>keyFor(code,'client-portal:'+kind+':'+id).subarray(0,16).toString('base64url');
+async function managePortal(req,res){
+  const code=setting.get('shared')?.value, cache=sharedCache();
+  if(!source||!code||!cache)return json(res,409,{error:'Open the shared workspace before publishing a group.'});
+  const {action,group,heading,origin}=await getBody(req,8000);
+  if(!['status','publish','unpublish','clear_media'].includes(action)||typeof group!=='string')
+    return json(res,400,{error:'Invalid portal request.'});
+  const document=portalDocuments(cache.state).get(group);
+  if(!document)return json(res,404,{error:'This project group is unavailable.'});
+  const id=crypto.randomUUID();
+  const data={group};
+  if(action==='publish'){
+    if(typeof heading!=='string'||!heading.trim()||heading.trim().length>40)
+      return json(res,400,{error:'Enter a column heading up to 40 characters.'});
+    let target;
+    try{target=new URL(origin);}catch{}
+    if(!target||target.protocol!=='https:'||target.username||target.password||target.origin!==origin)
+      return json(res,400,{error:'Enter the HTTPS address of the Vercel portal.'});
+    const hash=kind=>crypto.createHash('sha256').update(portalToken(code,id,kind)).digest('hex');
+    Object.assign(data,{heading:heading.trim(),origin,id,hash:hash('view'),studioHash:hash('studio'),revision:cache.version,document});
+  }
+  const result=await portalOwner(code,action,data);
+  if(action==='publish')setSetting.run('client-portal-origin',origin);
+  if(result.active){
+    result.token=portalToken(code,result.id,'view');
+    result.studioToken=portalToken(code,result.id,'studio');
+  }
+  return json(res,200,{...result,origin:result.origin||setting.get('client-portal-origin')?.value,project:document});
+}
 let workspaceModeChanging=false, activeWorkspaceWrites=0;
 function captureDailyBackup(){
   const code=setting.get('shared')?.value;
@@ -373,6 +468,7 @@ const server=http.createServer(async (req,res)=>{
     if(req.method!=='GET' && req.headers.origin && req.headers.origin!=='http://127.0.0.1:'+port)
       return json(res,403,{error:'Invalid desktop origin.'});
     if(req.method==='POST'&&url.pathname==='/api/invoice-pdf')return await invoicePdf(req,res);
+    if(req.method==='POST'&&url.pathname==='/api/client-portal')return await managePortal(req,res);
     if(url.pathname==='/api/workspace/events'&&req.method==='GET'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
       res.write(': connected\n\n');
@@ -417,10 +513,12 @@ const server=http.createServer(async (req,res)=>{
       if(code){
         activeWorkspaceWrites++;
         try{
+          const previous=sharedCache()?.state;
           const remote=await sharedRequest(code,'write',payload.version,payload.state);
           if(remote.error)return json(res,409,{error:'A newer shared copy is available. Refresh and apply your change again.'});
           cacheShared(remote.version,payload.state);
           publishWorkspaceSave(code,remote.version);
+          syncPortals(code,remote.version,previous,payload.state);
           return json(res,200,{version:remote.version});
         }finally{activeWorkspaceWrites--;}
       }
@@ -452,6 +550,7 @@ const server=http.createServer(async (req,res)=>{
           if(remote.error)return json(res,409,{error:'The shared workspace changed during restore. Refresh and try again.'});
           cacheShared(remote.version,restored);
           publishWorkspaceSave(code,remote.version);
+          syncPortals(code,remote.version,current.state,restored);
           return json(res,200,{version:remote.version});
         }
         save.run(snapshot.body,version);

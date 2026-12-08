@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src PORTAL_SUPABASE_ORIGIN wss://*.supabase.co; base-uri 'none'; form-action 'none'">
+  <title>Project workspace</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script src="/config.js" defer></script>
+  <script src="/portal.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <span class="brand" id="company"></span>
+    <button id="refresh" type="button" hidden>Refresh</button>
+  </header>
+  <main>
+    <div class="titlebar" id="project-title" hidden>
+      <p id="client"></p>
+      <h1 id="project">Project workspace</h1>
+      <output id="progress"></output>
+    </div>
+    <p id="message" role="status">Opening project…</p>
+    <div class="table-frame" id="table-frame" hidden>
+      <table>
+        <thead><tr><th scope="col">#</th><th scope="col">Date</th><th scope="col" id="heading">Designs</th><th scope="col">Qty</th><th scope="col">Status</th><th scope="col">Remarks</th><th scope="col">Reference image</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+  <dialog id="photo-dialog"><form method="dialog"><button aria-label="Close image">Close</button></form><img id="full-photo" alt=""></dialog>
+</body>
+</html>

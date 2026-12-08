@@ -42,6 +42,7 @@ jobs:
           $assets = @('release/MeowSheet-Update.json')
           if (Test-Path -LiteralPath 'release/MeowSheet-Windows.zip') { $assets += 'release/MeowSheet-Windows.zip' }
           if ($env:GITHUB_REF_NAME -eq 'v1.0.28') { $assets += 'supabase/shared-workspace.sql' }
+          if ($env:GITHUB_REF_NAME -eq 'v1.0.30') { $assets += 'supabase/client-portal.sql' }
           $ref = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:GITHUB_REF_NAME" --jq '.object' | ConvertFrom-Json
           if ($LASTEXITCODE -or $ref.type -ne 'tag') { throw 'Publish releases from an annotated tag.' }
           $notes = gh api "repos/$env:GITHUB_REPOSITORY/git/tags/$($ref.sha)" --jq '.message'

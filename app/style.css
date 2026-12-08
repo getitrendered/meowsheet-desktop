@@ -246,3 +246,6 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
 .tab-workspace .data-table td{height:34px}
 .tab-workspace .data-table td:first-child .button{white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start}
 .tab-workspace .data-table td:first-child{width:60%;min-width:130px}
+.group-portal-menu{position:relative}
+.group-portal-menu summary{padding:4px 8px;line-height:1.5;font-weight:700}
+.group-portal-menu .button{position:absolute;right:0;z-index:5;box-shadow:0 3px 14px #0002}
