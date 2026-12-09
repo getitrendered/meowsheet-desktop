@@ -1,16 +1,19 @@
 function groupPage(){
  const all=state.groups.filter(g=>!groupsClient||g.client===groupsClient)
-  .sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||Number(a.deal!=null)-Number(b.deal!=null));
+  .map(group=>{
+   const rows=activeGroupRows(group).map(inlineRow);
+   return {group,rows,paid:rows.length>0&&rows.every(row=>row.status==='Paid')};
+  })
+  .sort((a,b)=>Number(a.paid)-Number(b.paid)||
+   Number(!!b.group.pinned)-Number(!!a.group.pinned)||Number(a.group.deal!=null)-Number(b.group.deal!=null));
  const filter='<select id="groups-client" aria-label="Filter groups by client">'+
   options([['','All clients'],...state.clients.map(c=>[c.id,c.name])],groupsClient)+'</select>';
  return '<div class="groups-page">'+heading('Groups',all.length+' groups',filter)+
   (all.length?'<div class="group-cards">'+all.map(groupCard).join('')+'</div>':empty('No groups match this client.'))+'</div>';
 }
-function groupCard(g,index){
- const rows=activeGroupRows(g).map(inlineRow);
+function groupCard({group:g,rows,paid},index){
  const remaining=rows.filter(r=>!accepted(r));
  const total=sum(rows,r=>r.qty), left=sum(remaining,r=>r.qty);
- const paid=rows.length>0&&rows.every(r=>r.status==='Paid');
  const hasDeal=g.deal!=null;
  const status=paid?'Paid in full':!rows.length?'No active work':!remaining.length?'Sent':
   rows.some(r=>r.status==='Pending')?'Pending':rows.some(r=>r.status==='Working')?'Working':'Changes';
