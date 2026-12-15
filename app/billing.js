@@ -382,21 +382,42 @@ async function downloadInvoice(id,layout,control){
  }finally{control.disabled=false;}
 }
 function payInvoice(i){
- modal('Record payment · '+i.number,fields(input('Payment date','date',today(),{...dateField,...req})),async data=>{
-  await change(d=>settleInvoice(d,d.invoices.find(x=>x.id===i.id),data.date),'Invoice payment recorded.');
+ const {amount,deal}=invoicePaymentBalance(state,i);
+ modal('Record payment · '+i.number,
+  '<p class="dialog-note">Invoice total '+money(i.total)+(deal==null?'':' · Agreed group amount '+money(deal))+
+  '. Confirm the amount actually received for Revenue.</p>'+
+  fields(input('Payment date','date',today(),{...dateField,...req}),
+   input('Amount received (₹)','amount',amount,{...number,...req,min:0})),async data=>{
+  const received=worksheetNumber(data.amount);
+  if(received==null)throw new Error('Enter a valid payment amount.');
+  await change(d=>settleInvoice(d,d.invoices.find(x=>x.id===i.id),data.date,received),'Invoice payment recorded.');
  },'Record payment');
 }
-function settleInvoice(d,invoice,date){
- if(!invoice||invoice.deletedAt)throw new Error('This invoice is no longer available.');
- if(invoice.status==='Paid')return;
- const linked=d.items.filter(r=>invoice.rowIds.includes(r.id));
+function invoicePaymentBalance(d,invoice){
+ const ids=new Set(invoiceRowIds(invoice));
+ const linked=d.items.filter(r=>ids.has(r.id));
+ const group=d.groups.find(g=>g.id===linked[0]?.group&&g.client===invoice.client);
+ const coversGroup=group&&linked.length===ids.size&&linked.every(r=>r.group===group.id)&&
+  activeGroupRows(group,d).every(r=>ids.has(r.id));
+ const deal=coversGroup&&invoice.subtotal!=null?group.deal:null;
+ let total=num(invoice.total);
+ if(deal!=null){
+  const rate=num(invoice.taxRate)/100, subtotal=num(invoice.subtotal);
+  total+=num(deal)-subtotal+round(num(deal)*rate)-round(subtotal*rate);
+ }
  const prior=sum(linked,r=>{
   const item=d.receipts.find(p=>p.kind==='item'&&p.ref===r.id);
   if(item)return item.amount;
   return r.status==='Paid'||d.receipts.some(p=>p.kind==='group'&&p.rowIds?.includes(r.id))?
    Math.max(0,effective(r,d)-num(r.advance)):0;
  });
- recordPayment(d,{date,client:invoice.client,label:'Invoice '+invoice.number,amount:round(Math.max(0,invoice.total-prior)),
+ return {linked,amount:round(Math.max(0,total-prior)),deal};
+}
+function settleInvoice(d,invoice,date,received){
+ if(!invoice||invoice.deletedAt)throw new Error('This invoice is no longer available.');
+ if(invoice.status==='Paid')return;
+ const {linked,amount}=invoicePaymentBalance(d,invoice);
+ recordPayment(d,{date,client:invoice.client,label:'Invoice '+invoice.number,amount:round(received??amount),
   ref:invoice.id,kind:'invoice'});
  invoice.status='Paid';invoice.paidDate=date;
  for(const r of linked)if(r.status!=='Discarded')setStatus(d,r,'Paid',date,false);
