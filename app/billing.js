@@ -214,7 +214,8 @@ function invoiceEditor(g){
  const described=waiting.length?'<div class="dialog-note">'+waiting.length+' rows are Pending, Working or Changes.<br>'+waiting.map(r=>esc(r.service)+' ('+esc(r.status)+')').join(' · ')+'</div>':'';
  modal('Create invoice · '+(g?.name||c.name),
   described+(already?'<div class="dialog-note">'+already+' rows already appear on an invoice.</div>':'')+
-  fields(input('Invoice layout','layout','Breakdown',{list:['Breakdown','Lump sum']}),
+  fields(input('Document title','documentTitle','Invoice',{...full,...req,hint:'Invoice, Quotation, or your own title'}),
+   input('Invoice layout','layout','Breakdown',{list:['Breakdown','Lump sum']}),
    input('Invoice date','date',today(),{...dateField,...req}),input('Lump sum label','label',group?.name||'',{...full,hint:'e.g. Wedding design services'}),
    input('Tax rate (%)','taxRate',state.settings.taxRate||0,number),
    input('Advance already received (₹)','advance',sum(usable.filter(accepted),r=>r.advance),number),
@@ -222,6 +223,8 @@ function invoiceEditor(g){
    '<div class="dialog-note" id="invoice-summary"></div>',async data=>{
    const billing=usable.filter(r=>accepted(r)||data.include);
    if(!billing.length)throw new Error('Include the unfinished work or mark it Sent before invoicing.');
+   const documentTitle=data.documentTitle.trim();
+   if(!documentTitle)throw new Error('Enter a document title.');
    if(data.layout==='Lump sum'&&!data.label.trim())throw new Error('Enter the lump sum label.');
    if(num(data.taxRate)>100)throw new Error('Enter a tax rate from 0 to 100.');
    let invoice;
@@ -238,7 +241,7 @@ function invoiceEditor(g){
     const sequence=Math.max(0,...d.invoices.map(i=>i.number?.startsWith(base)?num(i.number.slice(base.length)):0))+1;
     const active=activeBankAccount(d.settings);
     const payment=active?Object.fromEntries(bankFields.map(([key])=>[key,active[key]||''])):{};
-    invoice={id:id(),number:base+String(sequence).padStart(4,'0'),client:c.id,date:data.date,status:'Issued',rowCount:live.length,group:group?.id,
+    invoice={id:id(),number:base+String(sequence).padStart(4,'0'),client:c.id,date:data.date,status:'Issued',rowCount:live.length,group:group?.id,documentTitle,
      rowIds:live.map(r=>r.id),lines:live.map(r=>({service:r.service,qty:r.qty,rate:num(r.rate),amount:valueOf(r)})),layout:data.layout,label:String(data.label||'').trim(),
      quote,subtotal,adjustment:round(subtotal-quote),taxRate:num(data.taxRate),tax,advance,total,
      business:Object.fromEntries(businessFields.map(([key])=>[key,d.settings[key]??(key==='business'?'Get It Rendered':'')])),payment,customer:{...c}};
@@ -295,7 +298,8 @@ function editInvoice(invoice){
  const layout=invoice.layout||'Breakdown';
  const taxRate=invoice.taxRate??0;
  modal('Edit invoice · '+invoice.number,
-  fields(input('Invoice date','date',invoice.date,{...dateField,...req}),
+  fields(input('Document title','documentTitle',invoice.documentTitle||'Invoice',{...full,...req,hint:'Invoice, Quotation, or your own title'}),
+   input('Invoice date','date',invoice.date,{...dateField,...req}),
    input('Invoice layout','layout',layout,{list:['Breakdown','Lump sum']}),
    input('Lump sum label','label',invoice.label||'',full),
    input('Bill to name','invoiceName',customer.invoiceName||customer.name,{...full,...req}),
@@ -306,6 +310,8 @@ function editInvoice(invoice){
     input('Advance received (₹)','advance',invoice.advance??0,{...number,...req})]:[]))+
   (amounts?'':'<p class="dialog-note">Payment is recorded. Edit the received amount or paid date in Revenue.</p>'),async data=>{
    const name=data.invoiceName.trim(), label=(data.label??invoice.label??'').trim();
+   const documentTitle=data.documentTitle.trim();
+   if(!documentTitle)throw new Error('Enter a document title.');
    if(!name)throw new Error('Enter the bill-to name.');
    if(data.layout==='Lump sum'&&!label)throw new Error('Enter the lump sum label.');
    const rate=Number(data.taxRate), enteredAdvance=Number(data.advance), advance=round(enteredAdvance);
@@ -324,7 +330,7 @@ function editInvoice(invoice){
     }
     const billing={...invoiceCustomer(current,d),invoiceName:name};
     for(const key of ['address','email','phone','pan','gstin'])billing[key]=data[key].trim();
-    Object.assign(current,{date:data.date,layout:data.layout,label,customer:billing});
+    Object.assign(current,{date:data.date,layout:data.layout,label,customer:billing,documentTitle});
     saved=current;
    },'Invoice updated.');
    setTimeout(()=>showInvoice(saved),0);
@@ -350,7 +356,7 @@ function invoiceDocument(i,layout){
  const line=(label,value)=>'<div><span>'+label+'</span><strong>'+money(value)+'</strong></div>';
  const bank=info(i.payment??issuer,[['bank','Bank'],['beneficiary','Account holder'],['account','Account'],['ifsc','IFSC'],['upi','UPI']]);
  return '<article class="invoice-sheet"><div class="invoice-masthead"><div class="invoice-logo">'+
-  (invoiceBrandPreview(state.settings.invoiceLogo||issuer.invoiceLogo)||esc(issuer.business||'Get It Rendered'))+'</div><div class="invoice-reference"><h1>Invoice</h1><strong>'+esc(i.number)+'</strong>'+chip(i.status)+'</div></div>'+
+  (invoiceBrandPreview(state.settings.invoiceLogo||issuer.invoiceLogo)||esc(issuer.business||'Get It Rendered'))+'</div><div class="invoice-reference"><h1>'+esc(i.documentTitle||'Invoice')+'</h1><strong>'+esc(i.number)+'</strong>'+chip(i.status)+'</div></div>'+
   '<p class="invoice-dates">Issued '+esc(fmtDate(i.date))+(i.paidDate&&i.paidDate!=='—'?' · Paid '+esc(fmtDate(i.paidDate)):'')+
   '</p><div class="document-meta"><div><strong>From</strong><p>'+esc(info(issuer,[['business',''],['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div>'+
   '<div><strong>Bill to</strong><p>'+esc(c.invoiceName||c.name||'')+'\n'+esc(info(c,[['address',''],['email',''],['phone',''],['pan','PAN'],['gstin','GSTIN']]))+'</p></div></div>'+

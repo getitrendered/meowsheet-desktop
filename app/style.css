@@ -208,7 +208,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
 .invoice-company-logo{width:auto;height:auto;max-width:220px;max-height:82px;object-fit:contain;object-position:left center}
 .invoice-logo-settings .invoice-company-logo{max-width:110px;max-height:48px}
 .invoice-sheet{color:#20352d}.invoice-masthead{display:flex;justify-content:space-between;align-items:center;gap:18px;border-bottom:2px solid #16804d;padding-bottom:15px}
-.invoice-reference{text-align:right;display:grid;justify-items:end;gap:3px}.invoice-logo{color:#284d3d}.invoice-dates{margin-top:8px;color:#527063}
+.invoice-reference{text-align:right;display:grid;justify-items:end;gap:3px;min-width:0}.invoice-reference h1{max-width:100%;overflow-wrap:anywhere}.invoice-logo{color:#284d3d}.invoice-dates{margin-top:8px;color:#527063}
 .invoice-sheet .document-meta{padding:11px 13px;background:#f4f8f5;border-radius:8px}
 .invoice-sheet .data-table th{background:#eaf4ed;color:#315a43}.invoice-sheet .data-table td:not(:first-child),.invoice-sheet .data-table th:not(:first-child){text-align:right}
 .invoice-source{font-size:11px;color:#576b61;margin-top:8px}

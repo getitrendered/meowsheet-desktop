@@ -60,7 +60,7 @@ const table=(headers,rows)=>'<div class="table-scroll"><table class="data-table 
 const panel=(title,body,extra='')=>'<section class="panel content-gap"><div class="panel-head"><h2>'+title+'</h2>'+extra+'</div>'+body+'</section>';
 
 let state, revision=0, mode='local', page='Worksheet', clientId='', filter='', query='';
-let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Set(), lastSelected='';
+let year='', revenueClient='', groupsClient='', openMonths=new Set(), selected=new Set(), folded=new Map(), lastSelected='';
 let rowDrag=null, isolation=null;
 let saving=false, syncing=false, reachable=true, toastTimer, pendingRemote=false, lastSharedSync=null;
 const inlineEdits=new Map();
@@ -315,8 +315,18 @@ function groupQuantityProgress(rows){
  const units=rows.map(inlineRow);
  return sum(units.filter(accepted),r=>r.qty)+'/'+sum(units,r=>r.qty)+' complete';
 }
+function worksheetGroupPaid(g){
+ const rows=activeGroupRows(g).map(inlineRow);
+ return rows.length>0&&rows.every(row=>row.status==='Paid');
+}
+function worksheetGroupClosed(g){
+ const paid=worksheetGroupPaid(g), preference=folded.get(g.id);
+ if(preference&&preference.paid===paid)return preference.closed;
+ folded.delete(g.id);
+ return paid&&!query.trim()&&!filter;
+}
 function worksheetGroup(g,members){
- const isolated=isolation?.id===g.id, closed=!isolated&&folded.has(g.id), active=activeGroupRows(g);
+ const isolated=isolation?.id===g.id, closed=!isolated&&worksheetGroupClosed(g), active=activeGroupRows(g);
  const serials=closed?null:new Map(state.items.filter(row=>row.group===g.id).map((row,index)=>[row.id,index+1]));
  const completed=active.filter(accepted).length, paid=active.filter(r=>r.status==='Paid').length;
  return '<tr class="group-row" data-sheet-group="'+esc(g.id)+'" tabindex="-1"><td colspan="10"><div class="group-head">'+

@@ -240,7 +240,12 @@ const actionHandlers={
  'move-up':key=>moveRow(key,-1),'move-down':key=>moveRow(key,1),export:exportRows,
  switch:switchClient,'client-worksheet':switchClient,'new-client':()=>editClient(),
  'current-client':()=>editClient(findRecord(state.clients,clientId)),'edit-client':key=>editClient(findRecord(state.clients,key)),
- fold:key=>{if(folded.has(key))folded.delete(key);else folded.add(key);paintWorksheet();},
+ fold:key=>{
+  const group=findRecord(state.groups,key);
+  if(!group)return;
+  folded.set(key,{paid:worksheetGroupPaid(group),closed:!worksheetGroupClosed(group)});
+  paintWorksheet();
+ },
  deal:key=>groupDeal(findRecord(state.groups,key)),invoice:key=>invoiceEditor(findRecord(state.groups,key)),
  'rename-group':key=>renameGroup(findRecord(state.groups,key)),'ungroup':key=>ungroup(findRecord(state.groups,key)),
  'pin-group':async(key,control)=>{
@@ -279,7 +284,7 @@ const actionHandlers={
  'delete-invoice':key=>deleteInvoice(findRecord(state.invoices,key)),
  'open-group':key=>{
   const g=findRecord(state.groups,key);
-  folded.delete(key);switchClient(g.client);
+  folded.set(key,{paid:worksheetGroupPaid(g),closed:false});switchClient(g.client);
   const header=$$('[data-sheet-group]',view).find(row=>row.dataset.sheetGroup===key);
   if(!header){notify('This group has no worksheet rows.');return;}
   const grid=$('.grid-scroll',view), head=$('thead',grid);
